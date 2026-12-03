@@ -324,7 +324,8 @@ public class MetadataRepository {
             return null;
         }
         try {
-            return mapper.readValue(json, new TypeReference<Map<String, String>>() {});
+            String normalized = unwrapH2JsonString(json);
+            return mapper.readValue(normalized, new TypeReference<Map<String, String>>() {});
         } catch (Exception e) {
             return null;
         }
@@ -335,10 +336,19 @@ public class MetadataRepository {
             return null;
         }
         try {
-            return mapper.readValue(json, new TypeReference<List<String>>() {});
+            String normalized = unwrapH2JsonString(json);
+            return mapper.readValue(normalized, new TypeReference<List<String>>() {});
         } catch (Exception e) {
             return null;
         }
+    }
+
+    private String unwrapH2JsonString(String raw) throws Exception {
+        String trimmed = raw.trim();
+        if (trimmed.startsWith("\"") && trimmed.endsWith("\"")) {
+            return mapper.readValue(trimmed, String.class);
+        }
+        return trimmed;
     }
 
     private String toJson(Object obj) {

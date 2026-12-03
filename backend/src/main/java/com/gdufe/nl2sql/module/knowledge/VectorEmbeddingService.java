@@ -24,7 +24,7 @@ import java.util.Map;
 public class VectorEmbeddingService {
 
     private static final Logger log = LoggerFactory.getLogger(VectorEmbeddingService.class);
-    private static final int LOCAL_DIM = 256;
+    private static final int LOCAL_DIM = 2048;
 
     private final Nl2SqlProperties properties;
     private final RestClient restClient;
@@ -144,12 +144,12 @@ public class VectorEmbeddingService {
 
     private void addCjkFeatures(double[] vec, String seq) {
         for (int i = 0; i < seq.length(); i++) {
-            addFeature(vec, "c1:" + seq.charAt(i), 1.0);
+            addFeature(vec, "c1:" + seq.charAt(i), 0.2);
             if (i + 1 < seq.length()) {
-                addFeature(vec, "c2:" + seq.substring(i, i + 2), 2.2);
+                addFeature(vec, "c2:" + seq.substring(i, i + 2), 2.5);
             }
             if (i + 2 < seq.length()) {
-                addFeature(vec, "c3:" + seq.substring(i, i + 3), 1.5);
+                addFeature(vec, "c3:" + seq.substring(i, i + 3), 1.8);
             }
         }
     }

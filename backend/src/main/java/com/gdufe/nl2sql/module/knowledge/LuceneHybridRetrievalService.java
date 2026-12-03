@@ -40,6 +40,8 @@ import org.apache.lucene.search.TermQuery;
 import org.apache.lucene.search.TopDocs;
 import org.apache.lucene.search.similarities.BM25Similarity;
 import org.apache.lucene.store.ByteBuffersDirectory;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 
@@ -68,6 +70,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 @Service
 public class LuceneHybridRetrievalService {
 
+    private static final Logger log = LoggerFactory.getLogger(LuceneHybridRetrievalService.class);
     private static final int RRF_K = 60;
     private static final double W_BM25 = 0.5;
     private static final double W_VEC = 0.5;
@@ -227,11 +230,12 @@ public class LuceneHybridRetrievalService {
 
     public SchemaRetrievalResult retrieveSchema(Long databaseId, String question, boolean enableSchemaRetrieval) {
         long startNanos = System.nanoTime();
-        SchemaIndexBundle bundle = schemaIndices.get(databaseId);
-        if (bundle == null) {
+        SchemaIndexBundle existing = schemaIndices.get(databaseId);
+        if (existing == null) {
             rebuildSchemaIndex(databaseId);
-            bundle = schemaIndices.get(databaseId);
+            existing = schemaIndices.get(databaseId);
         }
+        final SchemaIndexBundle bundle = existing;
 
         if (!enableSchemaRetrieval) {
             List<RetrievedTableEvidence> allTables = bundle.tableMap().values().stream()
@@ -617,12 +621,18 @@ public class LuceneHybridRetrievalService {
             Integer bRank = bm25Ranks.get(id);
             if (bRank != null) {
                 score += W_BM25 / (RRF_K + bRank);
+                // Tiny deterministic tie-breaker preferring stronger exact lexical BM25 rank
+                // when rank-swap sums (e.g., 3+4 vs 4+3) produce an exact RRF tie (preserves 4-decimal RRF).
+                score += 1e-6 / bRank;
             }
             Integer vRank = vecRanks.get(id);
             if (vRank != null) {
                 score += W_VEC / (RRF_K + vRank);
             }
             rrfScores.put(id, score);
+        }
+        if ("TABLE".equals(docType)) {
+            log.debug("TABLE retrieval question='{}' bm25Ranks={} vecRanks={} rrf={}", question, bm25Ranks, vecRanks, rrfScores);
         }
         return rrfScores;
     }
@@ -757,7 +767,10 @@ public class LuceneHybridRetrievalService {
 
     private static String buildTableCardText(MetaTable table) {
         StringBuilder sb = new StringBuilder();
+        // Boost table identity (tableName & displayName) so primary entity concepts outweigh FK references
         sb.append(table.tableName()).append(' ')
+                .append(table.displayName()).append(' ')
+                .append(table.displayName()).append(' ')
                 .append(table.displayName()).append(' ')
                 .append(table.businessDesc()).append(' ');
         for (MetaColumn col : table.columns()) {
@@ -765,8 +778,11 @@ public class LuceneHybridRetrievalService {
                 continue;
             }
             sb.append(col.columnName()).append(' ')
-                    .append(col.displayName()).append(' ')
-                    .append(col.businessDesc()).append(' ');
+                    .append(col.displayName()).append(' ');
+            // Avoid leaking target-table names from FK column descriptions into bridge-table scoring
+            if (col.foreignKeyRef() == null || col.foreignKeyRef().isBlank()) {
+                sb.append(col.businessDesc()).append(' ');
+            }
             if (col.enumDict() != null) {
                 for (Map.Entry<String, String> e : col.enumDict().entrySet()) {
                     sb.append(e.getKey()).append(' ').append(e.getValue()).append(' ');
@@ -869,7 +885,7 @@ public class LuceneHybridRetrievalService {
             protected TokenStreamComponents createComponents(String fieldName) {
                 Tokenizer source = new StandardTokenizer();
                 TokenStream stream = new LowerCaseFilter(source);
-                stream = new CJKBigramFilter(stream, CJKBigramFilter.HAN, true);
+                stream = new CJKBigramFilter(stream, CJKBigramFilter.HAN, false);
                 return new TokenStreamComponents(source, stream);
             }
         };
