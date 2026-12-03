@@ -1,0 +1,190 @@
+package com.gdufe.nl2sql.module.workflow;
+
+import com.gdufe.nl2sql.module.executor.ChartRecommendationEngine.ChartRecommendation;
+import com.gdufe.nl2sql.module.executor.ChartRecommendationEngine.ResultColumn;
+import com.gdufe.nl2sql.module.knowledge.KnowledgeModels.RetrievedEvidence;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+
+import java.util.List;
+import java.util.Map;
+
+public final class WorkflowModels {
+
+    private WorkflowModels() {}
+
+    public record WorkflowOptions(
+            boolean enableSchemaRetrieval,
+            boolean enableExampleRetrieval,
+            boolean enableRepair,
+            int maxRepairAttempts,
+            String excludeQuestionId
+    ) {
+        public static final WorkflowOptions DEFAULT = new WorkflowOptions(true, true, true, 2, null);
+
+        public int clampedMaxRepairs() {
+            if (!enableRepair) {
+                return 0;
+            }
+            return Math.max(0, Math.min(2, maxRepairAttempts));
+        }
+
+        public String configFingerprint() {
+            return "S" + (enableSchemaRetrieval ? 1 : 0)
+                    + "_E" + (enableExampleRetrieval ? 1 : 0)
+                    + "_R" + (enableRepair ? 1 : 0)
+                    + "_M" + clampedMaxRepairs();
+        }
+    }
+
+    public record QueryRequest(
+            @NotNull(message = "请选择目标数据源") Long databaseId,
+            @NotBlank(message = "查询问题不能为空") String question
+    ) {}
+
+    public record EvalSingleRequest(
+            Long databaseId,
+            String dbCode,
+            @NotBlank(message = "评测问题不能为空") String question,
+            Boolean enableSchemaRetrieval,
+            Boolean enableExampleRetrieval,
+            Boolean enableRepair,
+            Integer maxRepairAttempts,
+            String excludeQuestionId
+    ) {
+        public WorkflowOptions toOptions() {
+            return new WorkflowOptions(
+                    enableSchemaRetrieval == null || enableSchemaRetrieval,
+                    enableExampleRetrieval == null || enableExampleRetrieval,
+                    enableRepair == null || enableRepair,
+                    maxRepairAttempts == null ? 2 : maxRepairAttempts,
+                    excludeQuestionId
+            );
+        }
+    }
+
+    public record PipelineStep(String name, String state, String durationMs) {}
+
+    public record QueryResultData(
+            List<ResultColumn> columns,
+            List<Map<String, Object>> rows,
+            int rowCount,
+            boolean truncated,
+            int previewLimit
+    ) {
+        public QueryResultData {
+            columns = columns == null ? List.of() : List.copyOf(columns);
+            rows = rows == null ? List.of() : List.copyOf(rows);
+        }
+    }
+
+    public record UsedEvidence(
+            List<String> tables,
+            List<String> selectColumns,
+            List<String> filterColumns,
+            List<String> groupByColumns,
+            List<String> orderByColumns,
+            List<String> joinPaths,
+            List<String> unusedRetrievedTables
+    ) {
+        public UsedEvidence {
+            tables = tables == null ? List.of() : List.copyOf(tables);
+            selectColumns = selectColumns == null ? List.of() : List.copyOf(selectColumns);
+            filterColumns = filterColumns == null ? List.of() : List.copyOf(filterColumns);
+            groupByColumns = groupByColumns == null ? List.of() : List.copyOf(groupByColumns);
+            orderByColumns = orderByColumns == null ? List.of() : List.copyOf(orderByColumns);
+            joinPaths = joinPaths == null ? List.of() : List.copyOf(joinPaths);
+            unusedRetrievedTables = unusedRetrievedTables == null ? List.of() : List.copyOf(unusedRetrievedTables);
+        }
+    }
+
+    public record AttemptTrace(
+            int attemptNo,
+            String candidateSql,
+            boolean validationPassed,
+            boolean execPassed,
+            String errorCategory,
+            String diagnosticMsg,
+            int latencyMs
+    ) {}
+
+    public record SecurityDefenseLayer(String layer, String status, String detail) {}
+
+    public record QueryDiagnostics(
+            String modelName,
+            int promptTokens,
+            int completionTokens,
+            int totalLatencyMs,
+            int sqlExecMs,
+            List<AttemptTrace> attempts
+    ) {
+        public QueryDiagnostics {
+            attempts = attempts == null ? List.of() : List.copyOf(attempts);
+        }
+    }
+
+    public record QueryExecutionResponse(
+            Long queryId,
+            Long databaseId,
+            String databaseName,
+            String question,
+            String finalStatus,
+            String badgeText,
+            String statusMessage,
+            String finalSql,
+            boolean repaired,
+            int attemptCount,
+            List<PipelineStep> pipelineSteps,
+            QueryResultData result,
+            ChartRecommendation chartRecommendation,
+            RetrievedEvidence retrievedEvidence,
+            UsedEvidence usedEvidence,
+            List<String> clarifySuggestions,
+            List<SecurityDefenseLayer> securityDefenses,
+            QueryDiagnostics diagnostics,
+            String createdAt
+    ) {
+        public QueryExecutionResponse {
+            pipelineSteps = pipelineSteps == null ? List.of() : List.copyOf(pipelineSteps);
+            clarifySuggestions = clarifySuggestions == null ? null : List.copyOf(clarifySuggestions);
+            securityDefenses = securityDefenses == null ? null : List.copyOf(securityDefenses);
+        }
+    }
+
+    public record QueryHistorySummary(
+            Long queryId,
+            String createdAt,
+            Long databaseId,
+            String databaseName,
+            String question,
+            String finalStatus,
+            int attemptCount,
+            boolean repaired,
+            int totalLatencyMs,
+            int totalTokens,
+            String scenarioKey
+    ) {}
+
+    public record LlmGenerationOutput(
+            String action,
+            String sql,
+            String clarification,
+            List<String> suggestions,
+            String modelName,
+            int promptTokens,
+            int completionTokens,
+            int latencyMs
+    ) {
+        public LlmGenerationOutput {
+            suggestions = suggestions == null ? List.of() : List.copyOf(suggestions);
+        }
+    }
+
+    public record StoredResultMeta(
+            String badgeText,
+            List<PipelineStep> pipelineSteps,
+            ChartRecommendation chartRecommendation,
+            List<String> clarifySuggestions,
+            List<SecurityDefenseLayer> securityDefenses
+    ) {}
+}

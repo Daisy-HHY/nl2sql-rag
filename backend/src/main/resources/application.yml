@@ -1,0 +1,32 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: nl2sql-rag-backend
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: ${NL2SQL_PG_URL:jdbc:postgresql://127.0.0.1:5432/nl2sql_app}
+    username: ${NL2SQL_PG_USER:nl2sql}
+    password: ${NL2SQL_PG_PASSWORD:nl2sql_dev_2026}
+    driver-class-name: org.postgresql.Driver
+
+nl2sql:
+  guard:
+    preview-limit: 200
+    query-timeout-seconds: 5
+    block-cartesian: true
+  demo:
+    data-dir: ${NL2SQL_DEMO_DATA_DIR:./data}
+  auth:
+    jwt-secret: ${NL2SQL_JWT_SECRET:gdufe-nl2sql-rag-jwt-secret-key-2026-change-in-prod}
+    ttl-seconds: 86400
+  llm:
+    api-base-url: ${NL2SQL_LLM_BASE_URL:https://api.openai.com/v1}
+    api-key: ${NL2SQL_LLM_API_KEY:}
+    chat-model: ${NL2SQL_LLM_CHAT_MODEL:local-nl2sql-demo-v1}
+    embedding-model: ${NL2SQL_LLM_EMBEDDING_MODEL:local-char-ngram-v1}
+    temperature: 0.0
+    timeout-seconds: 20

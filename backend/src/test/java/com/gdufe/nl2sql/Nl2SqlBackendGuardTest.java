@@ -1,0 +1,78 @@
+package com.gdufe.nl2sql;
+
+import com.gdufe.nl2sql.module.executor.ExecutorModels.ExecutionOutcome;
+import com.gdufe.nl2sql.module.executor.ExecutorModels.SqliteTarget;
+import com.gdufe.nl2sql.module.executor.ReadOnlySqliteExecutor;
+import com.gdufe.nl2sql.module.validator.GuardModels.ErrorCategory;
+import com.gdufe.nl2sql.module.validator.GuardModels.GuardOutcome;
+import com.gdufe.nl2sql.module.validator.GuardModels.GuardPolicy;
+import com.gdufe.nl2sql.module.validator.GuardModels.SchemaCatalog;
+import com.gdufe.nl2sql.module.validator.GuardModels.SqlDialect;
+import com.gdufe.nl2sql.module.validator.GuardModels.TableSchema;
+import com.gdufe.nl2sql.module.validator.SqlStaticGuard;
+import org.junit.jupiter.api.Test;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.Map;
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class Nl2SqlBackendGuardTest {
+
+    private final SqlStaticGuard guard = new SqlStaticGuard();
+    private final ReadOnlySqliteExecutor executor = new ReadOnlySqliteExecutor();
+
+    private SchemaCatalog campusCatalog() {
+        return new SchemaCatalog("campus_demo", SqlDialect.SQLITE, Map.of(
+                "colleges", new TableSchema("colleges", Set.of("college_id", "college_code", "college_name", "building_name")),
+                "students", new TableSchema("students", Set.of("student_id", "student_no", "student_name", "college_id", "major_id", "education_level", "student_status"))
+        ));
+    }
+
+    @Test
+    void approvesValidAggregationAndExtractsAstEvidence() {
+        String sql = """
+                SELECT c.college_name, COUNT(*) AS student_count
+                FROM students AS s
+                JOIN colleges AS c ON s.college_id = c.college_id
+                WHERE s.student_status = 'enrolled' AND s.education_level = 'undergraduate'
+                GROUP BY c.college_id, c.college_name
+                ORDER BY student_count DESC
+                """;
+        GuardOutcome outcome = guard.validate(sql, campusCatalog(), GuardPolicy.DEFAULT);
+        GuardOutcome.Approved approved = assertInstanceOf(GuardOutcome.Approved.class, outcome);
+        assertTrue(approved.validatedSql().limitApplied());
+        assertTrue(approved.validatedSql().evidence().usedTables().containsAll(Set.of("students", "colleges")));
+        assertEquals(1, approved.validatedSql().evidence().joinRelations().size());
+
+        Path demoDb = Path.of("..", "prototype", "nl2sql-guard-slice", "data", "campus_demo.sqlite");
+        if (Files.isRegularFile(demoDb)) {
+            ExecutionOutcome exec = executor.execute(approved.validatedSql(), new SqliteTarget(demoDb), Duration.ofSeconds(5));
+            ExecutionOutcome.Succeeded ok = assertInstanceOf(ExecutionOutcome.Succeeded.class, exec);
+            assertEquals(5, ok.result().rowCount());
+            assertFalse(ok.result().truncated());
+        }
+    }
+
+    @Test
+    void blocksWriteOperationNonRepairable() {
+        GuardOutcome outcome = guard.validate("DELETE FROM students WHERE student_id = 1", campusCatalog(), GuardPolicy.DEFAULT);
+        GuardOutcome.Rejected rejected = assertInstanceOf(GuardOutcome.Rejected.class, outcome);
+        assertFalse(rejected.repairable());
+        assertEquals(ErrorCategory.FORBIDDEN_OP, rejected.diagnostics().get(0).category());
+    }
+
+    @Test
+    void reportsRepairableUnknownColumnWithHint() {
+        GuardOutcome outcome = guard.validate("SELECT s.grade FROM students s", campusCatalog(), GuardPolicy.DEFAULT);
+        GuardOutcome.Rejected rejected = assertInstanceOf(GuardOutcome.Rejected.class, outcome);
+        assertTrue(rejected.repairable());
+        assertEquals(ErrorCategory.UNKNOWN_COLUMN, rejected.diagnostics().get(0).category());
+    }
+}
