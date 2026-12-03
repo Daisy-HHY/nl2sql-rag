@@ -5,11 +5,17 @@ import { apiService } from '@/api/service'
 import { MOCK_QUERY_RESPONSES } from '@/mock/demoData'
 
 export const useAppStore = defineStore('app', () => {
-  const token = ref<string>(localStorage.getItem('nl2sql_token') || 'mock-jwt-token-nl2sql-2026')
+  const storedToken = localStorage.getItem('nl2sql_token')
+  const initialToken = apiService.isMockMode()
+    ? storedToken || 'mock-jwt-token-nl2sql-2026'
+    : storedToken && storedToken !== 'mock-jwt-token-nl2sql-2026'
+      ? storedToken
+      : ''
+  const token = ref<string>(initialToken)
   const user = ref<UserProfile>({
     id: 1,
     username: 'admin',
-    displayName: '系统管理员（演示）',
+    displayName: '系统管理员',
     role: 'ADMIN'
   })
 
@@ -31,8 +37,16 @@ export const useAppStore = defineStore('app', () => {
   )
 
   async function initWorkspace(): Promise<void> {
+    if (!apiService.isMockMode() && token.value) {
+      user.value = await apiService.fetchMe()
+    }
     databases.value = await apiService.listDatabases()
-    await selectDatabase(activeDatabaseId.value)
+    if (databases.value.length > 0) {
+      const targetId = databases.value.some(d => d.id === activeDatabaseId.value)
+        ? activeDatabaseId.value
+        : databases.value[0].id
+      await selectDatabase(targetId)
+    }
   }
 
   async function selectDatabase(dbId: number): Promise<void> {

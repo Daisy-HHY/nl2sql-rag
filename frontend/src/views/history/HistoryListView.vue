@@ -28,26 +28,26 @@
             <span class="mono">{{ row.createdAt }}</span>
           </template>
         </el-table-column>
-        <el-table-column prop="databaseName" label="目标库" width="132" show-overflow-tooltip />
-        <el-table-column prop="question" label="自然语言问题" min-width="200" show-overflow-tooltip />
-        <el-table-column label="最终状态" width="146" align="center">
+        <el-table-column prop="databaseName" label="目标库" width="130" show-overflow-tooltip />
+        <el-table-column prop="question" label="自然语言问题" min-width="180" show-overflow-tooltip />
+        <el-table-column label="最终状态" width="160" align="center">
           <template #default="{ row }">
             <el-tag :type="statusTagType(row.finalStatus)" size="small">
               {{ row.finalStatus }}
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="尝试" width="88" align="center">
+        <el-table-column label="尝试" width="84" align="center">
           <template #default="{ row }">
             <span class="mono">{{ row.attemptCount }}{{ row.repaired ? ' (已修)' : '' }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="耗时 / Tokens" width="128" align="right">
+        <el-table-column label="耗时 / Tokens" width="126" align="right">
           <template #default="{ row }">
             <span class="mono">{{ row.totalLatencyMs }}ms / {{ row.totalTokens }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="86" align="center" fixed="right">
+        <el-table-column label="操作" width="96" align="center" fixed="right">
           <template #default="{ row }">
             <el-button type="primary" link @click="openDetail(row.queryId)">轨迹详情</el-button>
           </template>

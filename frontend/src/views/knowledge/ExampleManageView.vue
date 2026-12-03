@@ -89,8 +89,10 @@
 import { computed, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { apiService } from '@/api/service'
+import { useAppStore } from '@/stores/appStore'
 import type { FewShotExample, IndexSnapshot } from '@/types/api'
 
+const store = useAppStore()
 const examples = ref<FewShotExample[]>([])
 const snapshots = ref<IndexSnapshot[]>([])
 const splitFilter = ref<'ALL' | 'DEMO_CURATED' | 'SPIDER_TRAIN'>('ALL')
@@ -104,22 +106,14 @@ const filteredExamples = computed(() =>
 
 async function handleRebuild(type: 'SCHEMA' | 'EXAMPLE'): Promise<void> {
   rebuilding.value = true
-  setTimeout(() => {
-    const tag = `${type.toLowerCase()}_rebuild_${new Date().toISOString().slice(11, 19).replace(/:/g, '')}`
-    snapshots.value.unshift({
-      id: Date.now(),
-      databaseId: type === 'SCHEMA' ? 1 : null,
-      databaseName: type === 'SCHEMA' ? '校园学生与选课库' : '全局审核示例库（严禁混入 Dev/Test）',
-      indexType: type,
-      versionTag: tag,
-      embeddingModel: 'bge-m3 / text-embedding-3-small (locked)',
-      docCount: type === 'SCHEMA' ? 34 : examples.value.length,
-      isActive: true,
-      createdAt: '刚刚'
-    })
+  try {
+    const snap = await apiService.rebuildIndex(type, type === 'SCHEMA' ? store.activeDatabaseId : null)
+    snapshots.value = await apiService.listSnapshots()
+    await store.initWorkspace()
+    ElMessage.success(`已发布新索引快照：${snap.versionTag}`)
+  } finally {
     rebuilding.value = false
-    ElMessage.success(`已发布新索引快照：${tag}`)
-  }, 350)
+  }
 }
 
 onMounted(async () => {

@@ -1,4 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router'
+import { apiService } from '@/api/service'
 import AppLayout from '@/layouts/AppLayout.vue'
 import LoginView from '@/views/login/LoginView.vue'
 import QueryWorkspaceView from '@/views/query/QueryWorkspaceView.vue'
@@ -46,6 +47,17 @@ const router = createRouter({
       ]
     }
   ]
+})
+
+router.beforeEach(to => {
+  if (apiService.isMockMode() || to.path === '/login') {
+    return true
+  }
+  const token = localStorage.getItem('nl2sql_token')
+  if (!token || token === 'mock-jwt-token-nl2sql-2026') {
+    return '/login'
+  }
+  return true
 })
 
 export default router

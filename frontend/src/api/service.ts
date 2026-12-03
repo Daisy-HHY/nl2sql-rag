@@ -30,11 +30,24 @@ export const http = axios.create({
 
 http.interceptors.request.use(config => {
   const token = localStorage.getItem('nl2sql_token')
-  if (token) {
+  if (token && token !== 'mock-jwt-token-nl2sql-2026') {
     config.headers.Authorization = `Bearer ${token}`
   }
   return config
 })
+
+http.interceptors.response.use(
+  response => response,
+  error => {
+    if (error?.response?.status === 401 && !USE_MOCK) {
+      localStorage.removeItem('nl2sql_token')
+      if (window.location.pathname !== '/login') {
+        window.location.href = '/login'
+      }
+    }
+    return Promise.reject(error)
+  }
+)
 
 function sleep(ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms))
@@ -94,6 +107,61 @@ export const apiService = {
   async listBusinessRules(databaseId: number): Promise<BusinessRule[]> {
     if (USE_MOCK) return MOCK_RULES.filter(r => r.databaseId === databaseId)
     const { data } = await http.get<ApiResult<BusinessRule[]>>(`/databases/${databaseId}/rules`)
+    return data.data
+  },
+
+  async syncDatabase(databaseId: number): Promise<{ syncedTables: number }> {
+    if (USE_MOCK) return { syncedTables: 5 }
+    const { data } = await http.post<ApiResult<{ syncedTables: number }>>(`/databases/${databaseId}/sync`)
+    return data.data
+  },
+
+  async createBusinessRule(
+    databaseId: number,
+    payload: { ruleName: string; keywords: string; ruleContent: string; relatedTables: string }
+  ): Promise<BusinessRule> {
+    if (USE_MOCK) {
+      return {
+        id: Date.now(),
+        databaseId,
+        ruleName: payload.ruleName,
+        keywords: payload.keywords,
+        ruleContent: payload.ruleContent,
+        relatedTables: payload.relatedTables,
+        status: 1,
+        updatedAt: '刚刚'
+      }
+    }
+    const { data } = await http.post<ApiResult<BusinessRule>>(`/databases/${databaseId}/rules`, payload)
+    return data.data
+  },
+
+  async rebuildIndex(indexType: 'SCHEMA' | 'EXAMPLE', databaseId: number | null): Promise<IndexSnapshot> {
+    if (USE_MOCK) {
+      return {
+        id: Date.now(),
+        databaseId,
+        databaseName: databaseId === 1 ? '校园学生与选课库' : '全局审核示例库',
+        indexType,
+        versionTag: `${indexType.toLowerCase()}_mock_${Date.now()}`,
+        embeddingModel: 'local-char-ngram-v1',
+        docCount: 34,
+        isActive: true,
+        createdAt: '刚刚'
+      }
+    }
+    const { data } = await http.post<ApiResult<IndexSnapshot | IndexSnapshot[]>>('/indices/rebuild', {
+      indexType,
+      databaseId
+    })
+    return Array.isArray(data.data) ? data.data[0] : data.data
+  },
+
+  async fetchMe(): Promise<LoginResponse['user']> {
+    if (USE_MOCK) {
+      return { id: 1, username: 'admin', displayName: '系统管理员（演示）', role: 'ADMIN' }
+    }
+    const { data } = await http.get<ApiResult<LoginResponse['user']>>('/auth/me')
     return data.data
   },
 

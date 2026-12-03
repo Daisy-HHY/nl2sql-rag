@@ -164,28 +164,27 @@ async function loadRules(): Promise<void> {
   selectedTableId.value = tables.value[0]?.id ?? null
 }
 
-function handleSync(): void {
-  ElMessage.success('已触发只读 JDBC DatabaseMetaData 采集，原有中文业务说明已保留')
+async function handleSync(): Promise<void> {
+  const res = await apiService.syncDatabase(store.activeDatabaseId)
+  await store.initWorkspace()
+  ElMessage.success(`JDBC 元数据采集完成（共同步 ${res.syncedTables} 张表），原有中文说明已保留`)
 }
 
-function saveRule(): void {
+async function saveRule(): Promise<void> {
   if (!newRule.value.ruleName.trim() || !newRule.value.ruleContent.trim()) {
     ElMessage.warning('请填写规则名称与 SQL 口径说明')
     return
   }
-  rules.value.unshift({
-    id: Date.now(),
-    databaseId: store.activeDatabaseId,
+  const saved = await apiService.createBusinessRule(store.activeDatabaseId, {
     ruleName: newRule.value.ruleName.trim(),
     keywords: newRule.value.keywords.trim() || '自定义口径',
     ruleContent: newRule.value.ruleContent.trim(),
-    relatedTables: selectedTable.value?.tableName ?? 'students',
-    status: 1,
-    updatedAt: '刚刚'
+    relatedTables: selectedTable.value?.tableName ?? 'students'
   })
+  rules.value.unshift(saved)
   newRule.value = { ruleName: '', keywords: '', ruleContent: '' }
   ruleDialogVisible.value = false
-  ElMessage.success('规则已添加到当前视图（后端联调后将持久化至 PostgreSQL）')
+  ElMessage.success('业务规则已持久化至 PostgreSQL 16')
 }
 
 watch(() => store.activeDatabaseId, loadRules)
