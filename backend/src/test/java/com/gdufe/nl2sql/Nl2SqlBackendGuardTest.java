@@ -1,5 +1,7 @@
 package com.gdufe.nl2sql;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.gdufe.nl2sql.config.Nl2SqlProperties;
 import com.gdufe.nl2sql.module.executor.ExecutorModels.ExecutionOutcome;
 import com.gdufe.nl2sql.module.executor.ExecutorModels.SqliteTarget;
 import com.gdufe.nl2sql.module.executor.ReadOnlySqliteExecutor;
@@ -10,7 +12,10 @@ import com.gdufe.nl2sql.module.validator.GuardModels.SchemaCatalog;
 import com.gdufe.nl2sql.module.validator.GuardModels.SqlDialect;
 import com.gdufe.nl2sql.module.validator.GuardModels.TableSchema;
 import com.gdufe.nl2sql.module.validator.SqlStaticGuard;
+import com.gdufe.nl2sql.module.workflow.LlmGatewayClient;
+import com.gdufe.nl2sql.module.workflow.WorkflowModels.LlmGenerationOutput;
 import org.junit.jupiter.api.Test;
+import org.springframework.web.client.RestClient;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -74,5 +79,29 @@ class Nl2SqlBackendGuardTest {
         GuardOutcome.Rejected rejected = assertInstanceOf(GuardOutcome.Rejected.class, outcome);
         assertTrue(rejected.repairable());
         assertEquals(ErrorCategory.UNKNOWN_COLUMN, rejected.diagnostics().get(0).category());
+    }
+
+    @Test
+    void normalizesPipePlaceholderOrNullSqlToClarify() throws Exception {
+        LlmGatewayClient client = new LlmGatewayClient(
+                new Nl2SqlProperties(),
+                new ObjectMapper(),
+                RestClient.builder()
+        );
+        String raw7bOutput = """
+                {"action":"SQL|CLARIFY|REJECT","sql":null,"clarification":"需要定义'优秀学生'的评判标准。","suggestions":["请明确平均成绩阈值"]}
+                """;
+        LlmGenerationOutput out = client.parseStructuredOutput(raw7bOutput, "Qwen/Qwen2.5-7B-Instruct", 100, 30, 500);
+        assertEquals("CLARIFY", out.action());
+        assertEquals(null, out.sql());
+        assertTrue(out.clarification().contains("优秀学生"));
+        assertEquals(1, out.suggestions().size());
+
+        String rawNeedClarify = """
+                {"status":"NEED_CLARIFICATION","sql":"null","clarification":"缺少统计口径"}
+                """;
+        LlmGenerationOutput out2 = client.parseStructuredOutput(rawNeedClarify, "Qwen/Qwen2.5-7B-Instruct", 100, 20, 400);
+        assertEquals("CLARIFY", out2.action());
+        assertEquals(null, out2.sql());
     }
 }

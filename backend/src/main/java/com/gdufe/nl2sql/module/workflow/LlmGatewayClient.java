@@ -68,12 +68,15 @@ public class LlmGatewayClient {
         long startNanos = System.nanoTime();
         String systemPrompt = """
                 You are a read-only NL2SQL generator for SQLite.
-                Respond ONLY with strict JSON matching:
-                {"action":"SQL|CLARIFY|REJECT","sql":"single SELECT statement or null","clarification":"Chinese explanation if CLARIFY/REJECT","suggestions":["suggestion1","suggestion2"]}
+                Respond ONLY with a single JSON object.
+                Choose EXACTLY ONE value for "action": "SQL", "CLARIFY", or "REJECT" (never output pipe-separated placeholders).
+                - When generating a query: {"action":"SQL","sql":"SELECT ...","clarification":"","suggestions":[]}
+                - When a metric or concept (such as "优秀学生") is undefined in Business Rules: {"action":"CLARIFY","sql":null,"clarification":"中文澄清说明","suggestions":["具体可执行的改写建议1","具体可执行的改写建议2"]}
+                - When asked to modify/delete data: {"action":"REJECT","sql":null,"clarification":"中文拒绝原因","suggestions":[]}
                 Rules:
                 1. Never output INSERT/UPDATE/DELETE/DROP/ALTER/PRAGMA.
                 2. Use ONLY tables and columns from the provided schema context.
-                3. If a metric definition is undefined and missing from Business Rules, return action="CLARIFY".
+                3. If a subjective metric is undefined and missing from Business Rules, return action="CLARIFY" with sql=null.
                 """;
 
         StringBuilder userPrompt = new StringBuilder();
@@ -123,23 +126,91 @@ public class LlmGatewayClient {
                 return new LlmGenerationOutput("CLARIFY", null, "外部模型未返回有效内容，请稍后重试。", List.of(), model, 0, 0, latencyMs);
             }
             String content = root.get("choices").get(0).path("message").path("content").asText("");
-            JsonNode parsed = objectMapper.readTree(stripJsonFence(content));
-            String action = parsed.path("action").asText("SQL").toUpperCase(Locale.ROOT);
-            String sql = parsed.path("sql").isNull() ? null : parsed.path("sql").asText(null);
-            String clarification = parsed.path("clarification").isNull() ? "" : parsed.path("clarification").asText("");
-            List<String> suggestions = new ArrayList<>();
-            if (parsed.has("suggestions") && parsed.get("suggestions").isArray()) {
-                for (JsonNode s : parsed.get("suggestions")) {
-                    suggestions.add(s.asText());
-                }
-            }
             int promptTokens = root.path("usage").path("prompt_tokens").asInt(estimateTokens(systemPrompt + userPrompt));
             int completionTokens = root.path("usage").path("completion_tokens").asInt(estimateTokens(content));
-            return new LlmGenerationOutput(action, sql, clarification, suggestions, model, promptTokens, completionTokens, latencyMs);
+            return parseStructuredOutput(content, model, promptTokens, completionTokens, latencyMs);
         } catch (Exception e) {
             log.warn("External LLM API failed, falling back to local structured provider: {}", e.getMessage());
             return generateLocally(dbCode, question, schemaPromptContext, examples, attemptNo, repairFeedback);
         }
+    }
+
+    /**
+     * Resilient JSON parser for small/medium LLMs (e.g. 7B models) that may copy enum placeholders
+     * like "SQL|CLARIFY|REJECT", emit "NEED_CLARIFICATION", or leave sql=null with a clarification message.
+     */
+    public LlmGenerationOutput parseStructuredOutput(
+            String content,
+            String model,
+            int promptTokens,
+            int completionTokens,
+            int latencyMs
+    ) throws Exception {
+        JsonNode parsed = objectMapper.readTree(stripJsonFence(content));
+        String rawAction = parsed.hasNonNull("action")
+                ? parsed.get("action").asText("")
+                : parsed.path("status").asText("");
+        String normalizedAction = rawAction.trim().toUpperCase(Locale.ROOT);
+
+        String sql = extractNullableText(parsed, "sql");
+        if (sql == null) {
+            sql = extractNullableText(parsed, "query");
+        }
+        String clarification = extractNullableText(parsed, "clarification");
+        if (clarification == null) {
+            clarification = extractNullableText(parsed, "reason");
+        }
+        if (clarification == null) {
+            clarification = "";
+        }
+
+        List<String> suggestions = new ArrayList<>();
+        if (parsed.has("suggestions") && parsed.get("suggestions").isArray()) {
+            for (JsonNode s : parsed.get("suggestions")) {
+                String txt = s.asText("").trim();
+                if (!txt.isBlank()) {
+                    suggestions.add(txt);
+                }
+            }
+        }
+
+        String finalAction;
+        if (sql != null) {
+            finalAction = (!normalizedAction.contains("|") && normalizedAction.contains("REJECT"))
+                    ? "REJECT"
+                    : "SQL";
+        } else if (!normalizedAction.contains("|") && normalizedAction.contains("REJECT")) {
+            finalAction = "REJECT";
+        } else {
+            // Whenever sql is null/empty (including placeholder "SQL|CLARIFY|REJECT" or "NEED_CLARIFICATION"),
+            // route cleanly to CLARIFY instead of feeding an empty string to JSqlParser 3 times.
+            finalAction = "CLARIFY";
+            if (clarification.isBlank()) {
+                clarification = "模型未生成可执行 SQL，请补充更明确的业务统计口径、过滤条件或时间范围后重新查询。";
+            }
+        }
+
+        return new LlmGenerationOutput(
+                finalAction,
+                "SQL".equals(finalAction) ? sql : null,
+                clarification,
+                suggestions,
+                model,
+                promptTokens,
+                completionTokens,
+                latencyMs
+        );
+    }
+
+    private static String extractNullableText(JsonNode node, String field) {
+        if (node == null || !node.has(field) || node.get(field).isNull()) {
+            return null;
+        }
+        String val = node.get(field).asText("").trim();
+        if (val.isBlank() || "null".equalsIgnoreCase(val)) {
+            return null;
+        }
+        return val;
     }
 
     private LlmGenerationOutput generateLocally(
