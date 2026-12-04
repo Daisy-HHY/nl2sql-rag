@@ -39,6 +39,7 @@ pnpm-debug.log*
 # ==============================================================================
 backend/data/
 evaluation/reports/
+evaluation/benchmarks/
 *.sqlite
 *.sqlite3
 *.db

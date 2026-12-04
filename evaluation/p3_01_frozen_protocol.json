@@ -1,0 +1,173 @@
+{
+  "protocol_id": "P3-01-FROZEN-20261204",
+  "frozen_at": "2026-12-04T17:19:42",
+  "project_title": "基于检索增强生成的自然语言数据库查询系统设计与实现",
+  "runtime_backend_config": {
+    "hasExternalApiKey": true,
+    "apiBaseUrl": "https://api.siliconflow.cn/v1",
+    "chatModel": "Qwen/Qwen2.5-7B-Instruct",
+    "embeddingModel": "BAAI/bge-m3",
+    "temperature": 0.0,
+    "timeoutSeconds": 60,
+    "previewLimit": 200,
+    "queryTimeoutSeconds": 5,
+    "blockCartesian": true
+  },
+  "ablation_matrix": {
+    "path": "evaluation/ablation_matrix.json",
+    "sha256": "3227a84bbb2a7c5fdf9c2946936e7a9bca65f1f22d511712d2e284e8b09c81f4",
+    "config_keys": [
+      "A0",
+      "A1",
+      "A2",
+      "A3",
+      "A4",
+      "A5",
+      "A6",
+      "A7",
+      "A7_NO_FK",
+      "A7_BM25_ONLY",
+      "A7_VECTOR_ONLY",
+      "A7_RANDOM_EX",
+      "A7_REPAIR_1"
+    ]
+  },
+  "datasets": {
+    "spider_1_0": {
+      "source": "HuggingFace Chinastark/spider_datasets (canonical Yale Spider 1.0)",
+      "dev_questions": 1034,
+      "dev_databases": 20,
+      "dev_db_list": [
+        "battle_death",
+        "car_1",
+        "concert_singer",
+        "course_teach",
+        "cre_Doc_Template_Mgt",
+        "dog_kennels",
+        "employee_hire_evaluation",
+        "flight_2",
+        "museum_visit",
+        "network_1",
+        "orchestra",
+        "pets_1",
+        "poker_player",
+        "real_estate_properties",
+        "singer",
+        "student_transcripts_tracking",
+        "tvshow",
+        "voter_1",
+        "world_1",
+        "wta_1"
+      ],
+      "train_questions_total": 7000,
+      "train_imported_stratified": 400,
+      "train_dev_db_overlap_count": 0,
+      "files": {
+        "dev_json_sha256": "30d64a3fccde493226df79687aed9e4a1c0129525baf44f29c0573d914d758a4",
+        "dev_gold_sql_sha256": "0b14e99791ebc59741608e68d1d73a6dbb75556c435faa3f4dce816b90c96661",
+        "tables_json_sha256": "61bb20aa401f03164e2d7f3b16509b7b5f79cc9c943ca7bd159046df1159e2ed",
+        "train_spider_json_sha256": "c43d0d72e59e1a9e1a60837da9bf70d5a6277226bdb7f634d544f380646f527a"
+      },
+      "sqlite_databases": {
+        "db_count": 20,
+        "combined_sha256": "65b1a334556ad78233a683e946dd630c8d1dbb14d37ec1f55c41b1fd54f458d8",
+        "per_db_sha256": {
+          "battle_death": "12569f4493a9655639c4ea86ba4bd8a4ea6411e1b8ae0e1fdf3d6a995344265d",
+          "car_1": "9d851e396e02997a1de073ae982fe1e4b1769fdffce2fac6e325857a3a938709",
+          "concert_singer": "4fa1ba5ab4577e895271088b1dc44aa94be88e25a54293317a67584112ef059d",
+          "course_teach": "da45fcdde64ac2b9330146506b7653ad4417489d8e496e509045e1b02245d793",
+          "cre_Doc_Template_Mgt": "9c3fdd03d8795ecde60aae782ce50c4fb1d6c03de1401fcdd6dc177342a53df5",
+          "dog_kennels": "ea5fbc6cf6aaf500371c5c121c339d9802ba6f5fbecd948a5274c0b487a9f486",
+          "employee_hire_evaluation": "760fec5cc872ef0cdf99242614f05c93dbd00d422ac9da87ea64fcf555be7373",
+          "flight_2": "db777ba6488ae2b515cb138d71ff23c4533e5fd0355854648a1102faff3fb7af",
+          "museum_visit": "3217aee38d8e3661d374bf025591b7164a1179c568ef5d20f3c338035fc6e1dd",
+          "network_1": "bec92cd9a68d6f23469a0df246429299f44caaf75eab12275784e0bb7d0aa9ca",
+          "orchestra": "13b64af1cf6fcbd34953a44f951b2bf79bedc000b344549212dac1a9345e2f86",
+          "pets_1": "8ffe0ea9b3b034ca8860a2f18300a98c7583ce2522ea195726a04803f675e5bb",
+          "poker_player": "63fffd7b68524f07a742a74b74b95a4ba178e6419f3574b9ee78b8dda1df46ba",
+          "real_estate_properties": "5d0bd83afa93a843e68f892d8430fe625d7ed2508aae00a341926b0b5b478a29",
+          "singer": "5c1b72755d148c294b26d7b479307e8799b93485ac918720f953e2ab84d59a0a",
+          "student_transcripts_tracking": "5a1f4928a1fd36f6edb31c4f054203b2e2fab6b18e5951c4f5633628f82a8e56",
+          "tvshow": "1212c2e75cf1dcf3aeb4055331a85298b073d8a613ead77975b13bd3346b9fc4",
+          "voter_1": "815bf1611b8a32f649d292a6138562f1761a0c10cb256e20f6561199cff31531",
+          "world_1": "17b986695f16786d58d66f85e49dba87bdfe72953207ab9b1b49da9d2301ef65",
+          "wta_1": "8f20747456d7748674b4f05432f3de96446ced95b8bd5a6fd01284f6c28f727c"
+        }
+      },
+      "official_scorer": {
+        "repo": "https://github.com/taoyds/test-suite-sql-eval",
+        "commit": "e97acc546ecbee8fa27fa8dbf025ef61493a876c",
+        "flags": "--etype all (NO --plug_value; full value prediction evaluated)",
+        "metrics": [
+          "EM (Exact Set Match)",
+          "EX (Execution Accuracy)",
+          "TSA (when test-suite DBs supplied)"
+        ]
+      }
+    },
+    "bird_mini_dev_sqlite": {
+      "source": "https://bird-bench.oss-cn-beijing.aliyuncs.com/minidev.zip + birdsql/bird23-train-filtered",
+      "dev_questions": 500,
+      "dev_databases": 11,
+      "dev_db_list": [
+        "california_schools",
+        "card_games",
+        "codebase_community",
+        "debit_card_specializing",
+        "european_football_2",
+        "financial",
+        "formula_1",
+        "student_club",
+        "superhero",
+        "thrombosis_prediction",
+        "toxicology"
+      ],
+      "evidence_setting": "Fixed use_evidence=1 for main BIRD run (+ optional use_evidence=0 ablation)",
+      "train_imported_stratified": 400,
+      "train_dev_db_overlap_count": 0,
+      "files": {
+        "mini_dev_sqlite_json": "evaluation/benchmarks/bird_minidev/minidev/MINIDEV/mini_dev_sqlite.json",
+        "mini_dev_sqlite_json_sha256": "4ba5fa8de55856222f484d380d2ba872b380bf79d825de70478e2120cb0fc43b",
+        "mini_dev_sqlite_gold_sql_sha256": "6fb891aa8e1d948499de3295a24dd18d783d7ac04971908cbe2533436901af81",
+        "train_filtered_jsonl_sha256": "2ee64aa593e1adc59be7d5b9ce2395372a8ee27fdd94a3fb4d2fe09f3cd34bc8"
+      },
+      "sqlite_databases": {
+        "db_count": 11,
+        "combined_sha256": "9c1f0275a05868b0af55a4e96991e61d9c22e746323abdbb6186678202dcaf8f",
+        "per_db_sha256": {
+          "california_schools": "c0903eec662e63068fd1d14403d3d6c1d473287fc10c4356333ea58f878db983",
+          "card_games": "c98bdb57fe7474da798b407785544b9af0daaad5d61fd21e2a73309493bc1227",
+          "codebase_community": "92101be6d2a9f6adceea59d38f6d1c556087f9eea1432432a21268cb1348036d",
+          "debit_card_specializing": "b3d149ad05746dbbe5116e229e17e18f09c39db43cf117d9ef3441753608b691",
+          "european_football_2": "f72f5c9b990371417288a67b27a02e601ef904d45525c2c9f7931fb01001c536",
+          "financial": "d15d89cdb068a202b6f2b99342af44dffc1d52545b39ceaf62efdc0ba570101e",
+          "formula_1": "79770caf966707e35516fa566e24b40ae515c74ec1ec4631235245645b87b24d",
+          "student_club": "eb89bcfe97eefa386a27904ec5aa15159811a7eac894ec659a36e48fa9f76b77",
+          "superhero": "75e94a2c3236ee3bb2c01fb97a1c4b4c1c269bcefd4eab1d04be323d2d0825b1",
+          "thrombosis_prediction": "87583183c3dc472fba04de702965560a9d7c0a548836613f242317e0eeb83f00",
+          "toxicology": "35ef27ae6bdfda530e125ed369666ac0abb8bc8c0bcc0ad09407f547ecb61a93"
+        }
+      },
+      "official_scorer": {
+        "repo": "https://github.com/bird-bench/mini_dev",
+        "commit": "1c49a375e76c471e218564da3f4617513d33e371",
+        "scripts": [
+          "evaluation/evaluation_ex.py",
+          "evaluation/evaluation_ves.py"
+        ],
+        "metrics": [
+          "EX",
+          "R-VES (BIRD 2024-08 official reward-based efficiency score)",
+          "VES (legacy sqrt ratio)"
+        ]
+      }
+    }
+  },
+  "anti_leakage_invariants": [
+    "SPIDER_TRAIN imported strictly from train_spider.json with 0 database overlap and 0 question overlap against Spider Dev.",
+    "BIRD_TRAIN imported strictly from bird23-train-filtered with 0 database overlap and 0 question overlap against BIRD Mini-Dev.",
+    "Runtime example retrieval strictly filters kb_fewshot_example by exampleDatasetSplit (SPIDER_TRAIN vs BIRD_TRAIN vs DEMO_CURATED).",
+    "Chinese synthetic demo DBs (campus_demo, order_demo) are strictly isolated from Spider/BIRD benchmark scores.",
+    "Benchmark mode returns JSqlParser-validated originalSql without artificial preview LIMIT 200 and forbids silent local-mock fallback on API error."
+  ]
+}
