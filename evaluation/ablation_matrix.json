@@ -1,0 +1,148 @@
+{
+  "description": "Official A0-A7 main ablation matrix and RQ1/RQ2/RQ3 sub-ablations for Spider 1.0 & BIRD evaluation.",
+  "configs": {
+    "A0": {
+      "label": "A0: Full Schema Baseline (S=0, E=0, R=0)",
+      "enableSchemaRetrieval": false,
+      "enableExampleRetrieval": false,
+      "enableRepair": false,
+      "maxRepairAttempts": 0,
+      "schemaRetrievalMode": "HYBRID",
+      "enableFkCompletion": true,
+      "exampleSelectionMode": "SIMILAR",
+      "topKExamples": 3
+    },
+    "A1": {
+      "label": "A1: + Schema-Aware RAG & FK BFS (S=1, E=0, R=0)",
+      "enableSchemaRetrieval": true,
+      "enableExampleRetrieval": false,
+      "enableRepair": false,
+      "maxRepairAttempts": 0,
+      "schemaRetrievalMode": "HYBRID",
+      "enableFkCompletion": true,
+      "exampleSelectionMode": "SIMILAR",
+      "topKExamples": 3
+    },
+    "A2": {
+      "label": "A2: + Similar Examples Only (S=0, E=1, R=0)",
+      "enableSchemaRetrieval": false,
+      "enableExampleRetrieval": true,
+      "enableRepair": false,
+      "maxRepairAttempts": 0,
+      "schemaRetrievalMode": "HYBRID",
+      "enableFkCompletion": true,
+      "exampleSelectionMode": "SIMILAR",
+      "topKExamples": 3
+    },
+    "A3": {
+      "label": "A3: + Static Guard & Feedback Repair Only (S=0, E=0, R=1)",
+      "enableSchemaRetrieval": false,
+      "enableExampleRetrieval": false,
+      "enableRepair": true,
+      "maxRepairAttempts": 2,
+      "schemaRetrievalMode": "HYBRID",
+      "enableFkCompletion": true,
+      "exampleSelectionMode": "SIMILAR",
+      "topKExamples": 3
+    },
+    "A4": {
+      "label": "A4: Schema + Examples (S=1, E=1, R=0)",
+      "enableSchemaRetrieval": true,
+      "enableExampleRetrieval": true,
+      "enableRepair": false,
+      "maxRepairAttempts": 0,
+      "schemaRetrievalMode": "HYBRID",
+      "enableFkCompletion": true,
+      "exampleSelectionMode": "SIMILAR",
+      "topKExamples": 3
+    },
+    "A5": {
+      "label": "A5: Schema + Repair (S=1, E=0, R=1)",
+      "enableSchemaRetrieval": true,
+      "enableExampleRetrieval": false,
+      "enableRepair": true,
+      "maxRepairAttempts": 2,
+      "schemaRetrievalMode": "HYBRID",
+      "enableFkCompletion": true,
+      "exampleSelectionMode": "SIMILAR",
+      "topKExamples": 3
+    },
+    "A6": {
+      "label": "A6: Examples + Repair (S=0, E=1, R=1)",
+      "enableSchemaRetrieval": false,
+      "enableExampleRetrieval": true,
+      "enableRepair": true,
+      "maxRepairAttempts": 2,
+      "schemaRetrievalMode": "HYBRID",
+      "enableFkCompletion": true,
+      "exampleSelectionMode": "SIMILAR",
+      "topKExamples": 3
+    },
+    "A7": {
+      "label": "A7: Full System (S=1, E=1, R=1, M=2)",
+      "enableSchemaRetrieval": true,
+      "enableExampleRetrieval": true,
+      "enableRepair": true,
+      "maxRepairAttempts": 2,
+      "schemaRetrievalMode": "HYBRID",
+      "enableFkCompletion": true,
+      "exampleSelectionMode": "SIMILAR",
+      "topKExamples": 3
+    },
+    "A7_NO_FK": {
+      "label": "RQ1 Sub-ablation: Full System without FK BFS Completion",
+      "enableSchemaRetrieval": true,
+      "enableExampleRetrieval": true,
+      "enableRepair": true,
+      "maxRepairAttempts": 2,
+      "schemaRetrievalMode": "HYBRID",
+      "enableFkCompletion": false,
+      "exampleSelectionMode": "SIMILAR",
+      "topKExamples": 3
+    },
+    "A7_BM25_ONLY": {
+      "label": "RQ1 Sub-ablation: BM25 Sparse Retrieval Only",
+      "enableSchemaRetrieval": true,
+      "enableExampleRetrieval": true,
+      "enableRepair": true,
+      "maxRepairAttempts": 2,
+      "schemaRetrievalMode": "BM25",
+      "enableFkCompletion": true,
+      "exampleSelectionMode": "SIMILAR",
+      "topKExamples": 3
+    },
+    "A7_VECTOR_ONLY": {
+      "label": "RQ1 Sub-ablation: Dense Vector Retrieval Only",
+      "enableSchemaRetrieval": true,
+      "enableExampleRetrieval": true,
+      "enableRepair": true,
+      "maxRepairAttempts": 2,
+      "schemaRetrievalMode": "VECTOR",
+      "enableFkCompletion": true,
+      "exampleSelectionMode": "SIMILAR",
+      "topKExamples": 3
+    },
+    "A7_RANDOM_EX": {
+      "label": "RQ2 Sub-ablation: Random Examples instead of Similar Examples",
+      "enableSchemaRetrieval": true,
+      "enableExampleRetrieval": true,
+      "enableRepair": true,
+      "maxRepairAttempts": 2,
+      "schemaRetrievalMode": "HYBRID",
+      "enableFkCompletion": true,
+      "exampleSelectionMode": "RANDOM",
+      "topKExamples": 3
+    },
+    "A7_REPAIR_1": {
+      "label": "RQ3 Sub-ablation: Max Repair Attempts = 1",
+      "enableSchemaRetrieval": true,
+      "enableExampleRetrieval": true,
+      "enableRepair": true,
+      "maxRepairAttempts": 1,
+      "schemaRetrievalMode": "HYBRID",
+      "enableFkCompletion": true,
+      "exampleSelectionMode": "SIMILAR",
+      "topKExamples": 3
+    }
+  }
+}
