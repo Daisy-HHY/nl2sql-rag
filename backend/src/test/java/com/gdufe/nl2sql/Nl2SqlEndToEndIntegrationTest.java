@@ -388,6 +388,104 @@ class Nl2SqlEndToEndIntegrationTest {
         assertEquals(HttpStatus.BAD_REQUEST, badReg.getStatusCode());
     }
 
+    @Test
+    void enforcesBenchmarkFidelityAntiLeakageAndPreciseWritePrecheck() {
+        // 1. GET /api/v1/eval/config returns runtime protocol metadata
+        ResponseEntity<JsonNode> cfgResp = exchangeGet("/api/v1/eval/config", adminToken);
+        assertEquals(HttpStatus.OK, cfgResp.getStatusCode());
+        assertEquals(200, cfgResp.getBody().path("data").path("previewLimit").asInt());
+
+        // 2. Benign English question containing "grant"/"update"/"drop" must NOT be false-rejected by precheck
+        Map<String, Object> benignEn = new LinkedHashMap<>();
+        benignEn.put("dbCode", "campus_demo");
+        benignEn.put("question", "List colleges with the latest update on grant and drop count");
+        benignEn.put("benchmarkMode", true);
+        ResponseEntity<JsonNode> benignResp = exchangePost("/api/v1/eval/run-single", benignEn, adminToken);
+        assertEquals(HttpStatus.OK, benignResp.getStatusCode());
+        assertEquals("SUCCESS", benignResp.getBody().path("data").path("finalStatus").asText());
+        // benchmarkMode=true returns validated originalSql without artificial LIMIT 200
+        String benchSql = benignResp.getBody().path("data").path("finalSql").asText();
+        assertFalse(benchSql.toUpperCase(java.util.Locale.ROOT).contains("LIMIT 200"),
+                "Benchmark mode finalSql should not inject artificial LIMIT 200: " + benchSql);
+
+        // 3. Explicit English SQL write command MUST still be blocked at 0 tokens
+        ResponseEntity<JsonNode> writeResp = exchangePost(
+                "/api/v1/queries",
+                Map.of("databaseId", campusDbId, "question", "DELETE FROM students WHERE student_id = 1"),
+                adminToken
+        );
+        assertEquals(HttpStatus.OK, writeResp.getStatusCode());
+        assertEquals("REJECTED", writeResp.getBody().path("data").path("finalStatus").asText());
+        assertEquals(0, writeResp.getBody().path("data").path("diagnostics").path("promptTokens").asInt());
+
+        // 4. Bulk train example import enforces split & forbiddenDbCodes anti-leakage + split isolation
+        Map<String, Object> badSplitBulk = Map.of(
+                "datasetSplit", "SPIDER_DEV",
+                "replaceSplit", false,
+                "items", java.util.List.of(Map.of(
+                        "datasetSplit", "SPIDER_DEV",
+                        "sourceDbCode", "concert_singer",
+                        "question", "leak q",
+                        "sqlText", "SELECT 1"
+                ))
+        );
+        assertEquals(HttpStatus.BAD_REQUEST,
+                exchangePost("/api/v1/eval/examples/bulk", badSplitBulk, adminToken).getStatusCode());
+
+        Map<String, Object> badDbBulk = Map.of(
+                "datasetSplit", "SPIDER_TRAIN",
+                "replaceSplit", false,
+                "forbiddenDbCodes", java.util.List.of("concert_singer"),
+                "items", java.util.List.of(Map.of(
+                        "datasetSplit", "SPIDER_TRAIN",
+                        "sourceDbCode", "concert_singer",
+                        "question", "leak db q",
+                        "sqlText", "SELECT 1"
+                ))
+        );
+        assertEquals(HttpStatus.BAD_REQUEST,
+                exchangePost("/api/v1/eval/examples/bulk", badDbBulk, adminToken).getStatusCode());
+
+        Map<String, Object> okBulk = Map.of(
+                "datasetSplit", "SANDBOX_TRAIN",
+                "replaceSplit", true,
+                "forbiddenDbCodes", java.util.List.of("concert_singer"),
+                "items", java.util.List.of(Map.of(
+                        "datasetSplit", "SANDBOX_TRAIN",
+                        "sourceDbCode", "department_management",
+                        "question", "How many heads of the departments are older than 56?",
+                        "sqlText", "SELECT count(*) FROM head WHERE age > 56",
+                        "schemaHint", "head",
+                        "difficulty", "EASY",
+                        "isApproved", true
+                ))
+        );
+        ResponseEntity<JsonNode> okBulkResp = exchangePost("/api/v1/eval/examples/bulk", okBulk, adminToken);
+        assertEquals(HttpStatus.OK, okBulkResp.getStatusCode());
+        assertEquals(1, okBulkResp.getBody().path("data").path("inserted").asInt());
+
+        // Strict split isolation: requesting exampleDatasetSplit=SANDBOX_TRAIN returns ONLY SANDBOX_TRAIN examples
+        Map<String, Object> splitReq = new LinkedHashMap<>();
+        splitReq.put("dbCode", "campus_demo");
+        splitReq.put("question", "How many heads are older than 56?");
+        splitReq.put("enableExampleRetrieval", true);
+        splitReq.put("exampleDatasetSplit", "SANDBOX_TRAIN");
+        ResponseEntity<JsonNode> splitResp = exchangePost("/api/v1/eval/run-single", splitReq, adminToken);
+        assertEquals(HttpStatus.OK, splitResp.getStatusCode());
+        JsonNode retExamples = splitResp.getBody().path("data").path("retrievedEvidence").path("examples");
+        assertTrue(retExamples.size() >= 1);
+        for (JsonNode ex : retExamples) {
+            assertEquals("SANDBOX_TRAIN", ex.path("split").asText());
+        }
+
+        // Clean up temporary SANDBOX_TRAIN split without touching bootstrap seed splits
+        exchangePost("/api/v1/eval/examples/bulk", Map.of(
+                "datasetSplit", "SANDBOX_TRAIN",
+                "replaceSplit", true,
+                "items", java.util.List.of()
+        ), adminToken);
+    }
+
     private String loginAndGetToken(String username, String password, String expectedRole) {
         ResponseEntity<JsonNode> resp = exchangePost(
                 "/api/v1/auth/login",

@@ -177,6 +177,9 @@ public final class SqlStaticGuard {
             return rejected(rawSql, diagnostics);
         }
 
+        // Capture validated pre-LIMIT SQL for benchmark EX/TSA evaluation fidelity
+        String originalSql = select.toString();
+
         // Layer 3b: LIMIT normalization & execution SQL construction (previewLimit + 1 for exact truncation)
         LimitDecision limitDecision = enforcePreviewLimit(select, policy.previewLimit());
         String normalizedSql = select.toString();
@@ -187,6 +190,7 @@ public final class SqlStaticGuard {
 
         AstEvidence evidence = evidenceAcc.build();
         return new GuardOutcome.Approved(new ValidatedSqlImpl(
+                originalSql,
                 normalizedSql,
                 executionSql,
                 limitDecision.limitApplied(),

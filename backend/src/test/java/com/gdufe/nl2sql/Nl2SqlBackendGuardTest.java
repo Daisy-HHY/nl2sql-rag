@@ -104,4 +104,19 @@ class Nl2SqlBackendGuardTest {
         assertEquals("CLARIFY", out2.action());
         assertEquals(null, out2.sql());
     }
+
+    @Test
+    void handlesSqlNullCellsWithoutNpe() {
+        String sql = "SELECT SUM(college_id) AS empty_sum, NULL AS null_col FROM colleges WHERE college_id < 0";
+        GuardOutcome outcome = guard.validate(sql, campusCatalog(), GuardPolicy.DEFAULT);
+        GuardOutcome.Approved approved = assertInstanceOf(GuardOutcome.Approved.class, outcome);
+        Path demoDb = Path.of("..", "prototype", "nl2sql-guard-slice", "data", "campus_demo.sqlite");
+        if (Files.isRegularFile(demoDb)) {
+            ExecutionOutcome exec = executor.execute(approved.validatedSql(), new SqliteTarget(demoDb), Duration.ofSeconds(5));
+            ExecutionOutcome.Succeeded ok = assertInstanceOf(ExecutionOutcome.Succeeded.class, exec);
+            assertEquals(1, ok.result().rowCount());
+            assertEquals(null, ok.result().rows().get(0).values().get(0));
+            assertEquals(null, ok.result().rows().get(0).values().get(1));
+        }
+    }
 }

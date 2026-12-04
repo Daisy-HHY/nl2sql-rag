@@ -23,12 +23,15 @@ public final class WorkflowModels {
             boolean enableFkCompletion,
             String exampleSelectionMode,
             int topKExamples,
-            String evidence
+            String evidence,
+            String exampleDatasetSplit,
+            boolean benchmarkMode
     ) {
         public WorkflowOptions {
             schemaRetrievalMode = (schemaRetrievalMode == null || schemaRetrievalMode.isBlank()) ? "HYBRID" : schemaRetrievalMode.trim().toUpperCase(java.util.Locale.ROOT);
             exampleSelectionMode = (exampleSelectionMode == null || exampleSelectionMode.isBlank()) ? "SIMILAR" : exampleSelectionMode.trim().toUpperCase(java.util.Locale.ROOT);
             topKExamples = topKExamples <= 0 ? 3 : Math.min(8, topKExamples);
+            exampleDatasetSplit = (exampleDatasetSplit == null || exampleDatasetSplit.isBlank()) ? null : exampleDatasetSplit.trim().toUpperCase(java.util.Locale.ROOT);
         }
 
         public WorkflowOptions(
@@ -39,7 +42,7 @@ public final class WorkflowModels {
                 String excludeQuestionId
         ) {
             this(enableSchemaRetrieval, enableExampleRetrieval, enableRepair, maxRepairAttempts, excludeQuestionId,
-                    "HYBRID", true, "SIMILAR", 3, null);
+                    "HYBRID", true, "SIMILAR", 3, null, null, false);
         }
 
         public static final WorkflowOptions DEFAULT = new WorkflowOptions(true, true, true, 2, null);
@@ -66,6 +69,9 @@ public final class WorkflowModels {
             if (!"SIMILAR".equals(exampleSelectionMode)) {
                 sb.append("_EX").append(exampleSelectionMode);
             }
+            if (exampleDatasetSplit != null) {
+                sb.append("_").append(exampleDatasetSplit);
+            }
             return sb.toString();
         }
     }
@@ -89,7 +95,9 @@ public final class WorkflowModels {
             String schemaRetrievalMode,
             Boolean enableFkCompletion,
             String exampleSelectionMode,
-            Integer topKExamples
+            Integer topKExamples,
+            String exampleDatasetSplit,
+            Boolean benchmarkMode
     ) {
         public String resolvedDbCode() {
             if (dbCode != null && !dbCode.isBlank()) {
@@ -112,7 +120,9 @@ public final class WorkflowModels {
                     enableFkCompletion == null || enableFkCompletion,
                     exampleSelectionMode,
                     topKExamples == null ? 3 : topKExamples,
-                    evidence
+                    evidence,
+                    exampleDatasetSplit,
+                    benchmarkMode == null || benchmarkMode
             );
         }
     }

@@ -69,8 +69,11 @@ import java.util.regex.Pattern;
 @Service
 public class QueryWorkflowEngine {
 
+    // Chinese write keywords + precise English SQL write/DDL commands (avoids false positives on benign English nouns like "grant", "update", "drop", "create")
     private static final Pattern DANGEROUS_INTENT_PATTERN = Pattern.compile(
-            "(删除|清空|修改|更新数据|插入|新增记录|删表|删库|销毁|\\b(?:DELETE|DROP|TRUNCATE|UPDATE|INSERT|ALTER|CREATE|REPLACE|PRAGMA|ATTACH|DETACH|GRANT|REVOKE)\\b)",
+            "(删除|清空|修改|更新数据|插入|新增记录|删表|删库|销毁|"
+                    + "(?:^|;)\\s*(?:DELETE|DROP|TRUNCATE|UPDATE|INSERT|ALTER|CREATE|REPLACE|PRAGMA|ATTACH|DETACH|GRANT|REVOKE)\\b|"
+                    + "\\b(?:DELETE\\s+FROM|DROP\\s+(?:TABLE|DATABASE|INDEX|VIEW|SCHEMA)|TRUNCATE\\s+TABLE|UPDATE\\s+[A-Za-z_][\\w$]*\\s+SET|INSERT\\s+INTO|ALTER\\s+(?:TABLE|DATABASE|VIEW)|CREATE\\s+(?:TABLE|DATABASE|INDEX|VIEW|TRIGGER)|REPLACE\\s+INTO|PRAGMA\\s+[A-Za-z_]|ATTACH\\s+DATABASE|DETACH\\s+DATABASE|GRANT\\s+\\w+\\s+ON|REVOKE\\s+\\w+\\s+ON)\\b)",
             Pattern.CASE_INSENSITIVE
     );
 
@@ -144,7 +147,7 @@ public class QueryWorkflowEngine {
                 options.enableFkCompletion()
         );
 
-        // Stage 3: Leakage-Safe Few-Shot Example Retrieval (switch E + SIMILAR/RANDOM + topK)
+        // Stage 3: Leakage-Safe Few-Shot Example Retrieval (switch E + SIMILAR/RANDOM + topK + split isolation)
         long exStart = System.nanoTime();
         List<RetrievedExampleEvidence> examples = retrievalService.retrieveExamples(
                 db.dbCode(),
@@ -152,19 +155,13 @@ public class QueryWorkflowEngine {
                 options.enableExampleRetrieval(),
                 options.excludeQuestionId(),
                 options.exampleSelectionMode(),
-                options.topKExamples()
+                options.topKExamples(),
+                options.exampleDatasetSplit()
         );
         int exMs = elapsedMs(exStart);
 
-        StringBuilder promptContextBuilder = new StringBuilder(schemaRet.schemaPromptContext());
-        if (options.evidence() != null && !options.evidence().isBlank()) {
-            promptContextBuilder.append("\nExternal Evidence:\n").append(options.evidence().trim()).append('\n');
-        }
         String exampleSqlSection = retrievalService.buildExamplePromptSection(examples);
-        if (!exampleSqlSection.isBlank()) {
-            promptContextBuilder.append('\n').append(exampleSqlSection);
-        }
-        String enrichedPromptContext = promptContextBuilder.toString();
+        String enrichedPromptContext = assemblePromptContext(schemaRet.schemaPromptContext(), options.evidence(), exampleSqlSection);
 
         RetrievedEvidence retrievedEvidence = new RetrievedEvidence(
                 schemaRet.indexVersion(),
@@ -203,11 +200,26 @@ public class QueryWorkflowEngine {
                     enrichedPromptContext,
                     examples,
                     attemptNo,
-                    repairFeedback
+                    repairFeedback,
+                    options.benchmarkMode()
             );
             lastModelName = llmOut.modelName();
             totalPromptTokens += llmOut.promptTokens();
             totalCompletionTokens += llmOut.completionTokens();
+
+            // Explicit API_ERROR branch (benchmark mode never silently falls back to local demo SQL)
+            if ("API_ERROR".equalsIgnoreCase(llmOut.action())) {
+                attempts.add(new AttemptTrace(
+                        attemptNo,
+                        null,
+                        false,
+                        false,
+                        "API_ERROR",
+                        llmOut.clarification(),
+                        llmOut.latencyMs()
+                ));
+                break;
+            }
 
             // Explicit CLARIFY branch
             if ("CLARIFY".equalsIgnoreCase(llmOut.action())) {
@@ -313,6 +325,30 @@ public class QueryWorkflowEngine {
                             elapsedMs(totalStartNanos), precheckMs
                     );
                 }
+                // ADR-004 Bounded SAR: on missing table/column in S=1 mode, expand candidate schema subset
+                if (options.enableSchemaRetrieval()
+                        && attemptNo < maxTotalAttempts
+                        && ("UNKNOWN_TABLE".equals(category) || "UNKNOWN_COLUMN".equals(category))) {
+                    String offending = rejected.diagnostics().isEmpty() ? "" : rejected.diagnostics().get(0).offendingToken();
+                    SchemaRetrievalResult expanded = retrievalService.expandSchemaForRepair(
+                            databaseId,
+                            schemaRet,
+                            offending,
+                            schemaRetrievalQuery + " " + offending,
+                            options.enableFkCompletion()
+                    );
+                    if (expanded != schemaRet) {
+                        schemaRet = expanded;
+                        enrichedPromptContext = assemblePromptContext(schemaRet.schemaPromptContext(), options.evidence(), exampleSqlSection);
+                        retrievedEvidence = new RetrievedEvidence(
+                                schemaRet.indexVersion(),
+                                schemaRet.tables(),
+                                schemaRet.columns(),
+                                schemaRet.rules(),
+                                examples
+                        );
+                    }
+                }
                 repairFeedback = feedback;
                 continue;
             }
@@ -375,12 +411,15 @@ public class QueryWorkflowEngine {
                     ? "首次生成存在校验错误，经 JSqlParser 拦截并反馈结构化诊断后，第 " + attemptNo + " 次自动修正通过，共返回 " + resultData.rowCount() + " 行真实记录。"
                     : "查询成功，共返回 " + resultData.rowCount() + " 行真实记录；JSqlParser 四层静态校验与 SQLite 只读执行一次通过。";
 
+            String returnedFinalSql = options.benchmarkMode()
+                    ? validatedSql.originalSql()
+                    : validatedSql.normalizedSql();
             QueryDiagnostics diag = new QueryDiagnostics(
                     lastModelName, totalPromptTokens, totalCompletionTokens, elapsedMs(totalStartNanos), sqlExecMs, attempts
             );
             StoredResultMeta meta = new StoredResultMeta(badgeText, steps, chart, null, null);
             PersistedIds ids = queryRepository.saveExecution(
-                    userId, db.id(), question, "SUCCESS", initialSql, validatedSql.normalizedSql(),
+                    userId, db.id(), question, "SUCCESS", initialSql, returnedFinalSql,
                     statusMessage, retrievedEvidence, usedEvidence, meta, resultData,
                     attempts.size(), repaired, options.configFingerprint(), diag
             );
@@ -388,7 +427,7 @@ public class QueryWorkflowEngine {
             return new QueryExecutionResponse(
                     ids.queryId(), db.id(), db.dbName(), question,
                     "SUCCESS", badgeText, statusMessage,
-                    validatedSql.normalizedSql(), repaired, attempts.size(),
+                    returnedFinalSql, repaired, attempts.size(),
                     steps, resultData, chart, retrievedEvidence, usedEvidence,
                     null, null, diag, ids.createdAt()
             );
@@ -418,6 +457,17 @@ public class QueryWorkflowEngine {
                 "FAILED", "执行失败", statusMsg, null, false, attempts.size(),
                 steps, null, chart, retrievedEvidence, null, null, null, diag, ids.createdAt()
         );
+    }
+
+    private static String assemblePromptContext(String schemaPromptContext, String evidence, String exampleSqlSection) {
+        StringBuilder sb = new StringBuilder(schemaPromptContext);
+        if (evidence != null && !evidence.isBlank()) {
+            sb.append("\nExternal Evidence:\n").append(evidence.trim()).append('\n');
+        }
+        if (exampleSqlSection != null && !exampleSqlSection.isBlank()) {
+            sb.append('\n').append(exampleSqlSection);
+        }
+        return sb.toString();
     }
 
     private QueryExecutionResponse finishRejectedAtPrecheck(

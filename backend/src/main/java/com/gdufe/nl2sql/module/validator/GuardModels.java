@@ -149,6 +149,8 @@ public final class GuardModels {
      * inside module.validator can construct it.
      */
     public sealed interface ValidatedSql permits ValidatedSqlImpl {
+        String originalSql();
+
         String normalizedSql();
 
         String executionSql();
@@ -161,6 +163,7 @@ public final class GuardModels {
     }
 
     record ValidatedSqlImpl(
+            String originalSql,
             String normalizedSql,
             String executionSql,
             boolean limitApplied,

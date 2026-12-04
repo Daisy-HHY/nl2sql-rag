@@ -3,6 +3,8 @@ package com.gdufe.nl2sql.module.executor;
 import com.gdufe.nl2sql.module.validator.GuardModels.GuardDiagnostic;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 
@@ -37,7 +39,9 @@ public final class ExecutorModels {
 
     public record QueryRow(List<String> values) {
         public QueryRow {
-            values = List.copyOf(values);
+            Objects.requireNonNull(values, "values");
+            // Preserve SQL NULL cells cleanly (List.copyOf throws NPE on null elements)
+            values = Collections.unmodifiableList(new ArrayList<>(values));
         }
     }
 

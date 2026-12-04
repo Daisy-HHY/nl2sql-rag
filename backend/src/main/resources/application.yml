@@ -29,4 +29,4 @@ nl2sql:
     chat-model: ${NL2SQL_LLM_CHAT_MODEL:local-nl2sql-demo-v1}
     embedding-model: ${NL2SQL_LLM_EMBEDDING_MODEL:local-char-ngram-v1}
     temperature: 0.0
-    timeout-seconds: 20
+    timeout-seconds: 60

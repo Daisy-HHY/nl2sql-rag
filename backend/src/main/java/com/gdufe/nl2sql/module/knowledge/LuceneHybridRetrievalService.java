@@ -113,6 +113,13 @@ public class LuceneHybridRetrievalService {
         Map<Long, BusinessRule> ruleMap = new LinkedHashMap<>();
 
         int docCount = 0;
+        List<String> tableKeys = new ArrayList<>();
+        List<String> tableCardTexts = new ArrayList<>();
+        List<String> colKeys = new ArrayList<>();
+        List<String> colCardTexts = new ArrayList<>();
+        List<String> ruleKeys = new ArrayList<>();
+        List<String> ruleCardTexts = new ArrayList<>();
+
         IndexWriterConfig iwc = new IndexWriterConfig(analyzer);
         iwc.setSimilarity(new BM25Similarity());
         try (IndexWriter writer = new IndexWriter(dir, iwc)) {
@@ -127,7 +134,8 @@ public class LuceneHybridRetrievalService {
                 doc.add(new StringField("docId", table.tableName(), Field.Store.YES));
                 doc.add(new TextField("content", preprocessText(tableCard), Field.Store.NO));
                 writer.addDocument(doc);
-                tableVectors.put(table.tableName(), embeddingService.embed(tableCard));
+                tableKeys.add(table.tableName());
+                tableCardTexts.add(tableCard);
                 docCount++;
 
                 for (MetaColumn col : table.columns()) {
@@ -142,7 +150,8 @@ public class LuceneHybridRetrievalService {
                     colDoc.add(new StringField("docId", colKey, Field.Store.YES));
                     colDoc.add(new TextField("content", preprocessText(colCard), Field.Store.NO));
                     writer.addDocument(colDoc);
-                    columnVectors.put(colKey, embeddingService.embed(colCard));
+                    colKeys.add(colKey);
+                    colCardTexts.add(colCard);
                     docCount++;
                 }
             }
@@ -155,12 +164,29 @@ public class LuceneHybridRetrievalService {
                 ruleDoc.add(new StringField("docId", String.valueOf(rule.id()), Field.Store.YES));
                 ruleDoc.add(new TextField("content", preprocessText(ruleCard), Field.Store.NO));
                 writer.addDocument(ruleDoc);
-                ruleVectors.put(String.valueOf(rule.id()), embeddingService.embed(ruleCard));
+                ruleKeys.add(String.valueOf(rule.id()));
+                ruleCardTexts.add(ruleCard);
                 docCount++;
             }
             writer.commit();
         } catch (IOException e) {
             throw new IllegalStateException("Failed to build Lucene schema index for db=" + databaseId, e);
+        }
+
+        List<String> allCardTexts = new ArrayList<>(tableCardTexts.size() + colCardTexts.size() + ruleCardTexts.size());
+        allCardTexts.addAll(tableCardTexts);
+        allCardTexts.addAll(colCardTexts);
+        allCardTexts.addAll(ruleCardTexts);
+        List<double[]> allVecs = embeddingService.embedBatch(allCardTexts);
+        int cursor = 0;
+        for (String key : tableKeys) {
+            tableVectors.put(key, allVecs.get(cursor++));
+        }
+        for (String key : colKeys) {
+            columnVectors.put(key, allVecs.get(cursor++));
+        }
+        for (String key : ruleKeys) {
+            ruleVectors.put(key, allVecs.get(cursor++));
         }
 
         String versionTag = "schema_" + tree.database().dbCode() + "_" + LocalDateTime.now().format(TAG_FMT)
@@ -191,6 +217,8 @@ public class LuceneHybridRetrievalService {
         Map<Long, FewShotExample> exampleMap = new LinkedHashMap<>();
         Map<String, double[]> vectors = new LinkedHashMap<>();
 
+        List<String> exKeys = new ArrayList<>(approvedSafe.size());
+        List<String> exCards = new ArrayList<>(approvedSafe.size());
         IndexWriterConfig iwc = new IndexWriterConfig(analyzer);
         iwc.setSimilarity(new BM25Similarity());
         try (IndexWriter writer = new IndexWriter(dir, iwc)) {
@@ -202,11 +230,16 @@ public class LuceneHybridRetrievalService {
                 doc.add(new StringField("docId", String.valueOf(ex.id()), Field.Store.YES));
                 doc.add(new TextField("content", preprocessText(card), Field.Store.NO));
                 writer.addDocument(doc);
-                vectors.put(String.valueOf(ex.id()), embeddingService.embed(card));
+                exKeys.add(String.valueOf(ex.id()));
+                exCards.add(card);
             }
             writer.commit();
         } catch (IOException e) {
             throw new IllegalStateException("Failed to build Lucene example index", e);
+        }
+        List<double[]> exVecs = embeddingService.embedBatch(exCards);
+        for (int i = 0; i < exKeys.size(); i++) {
+            vectors.put(exKeys.get(i), exVecs.get(i));
         }
 
         String versionTag = "example_curated_" + LocalDateTime.now().format(TAG_FMT)
@@ -279,9 +312,14 @@ public class LuceneHybridRetrievalService {
                         .thenComparing(Map.Entry::getKey))
                 .toList();
 
-        // Select core anchor tables (Top-2) and check connectivity via FK graph BFS
+        // Adaptive anchor count: keep Top-2 for small demo DBs (<=5 tables),
+        // expand to Top-4 (+ FK BFS bridges, capped at 7) for larger Spider/BIRD schemas (>5 tables).
+        int totalVisibleTables = bundle.tableMap().size();
+        int anchorLimit = totalVisibleTables <= 5 ? 2 : Math.min(4, sortedTables.size());
+        int softCap = totalVisibleTables <= 5 ? 3 : Math.min(7, totalVisibleTables);
+
         List<String> anchors = new ArrayList<>();
-        for (int i = 0; i < Math.min(2, sortedTables.size()); i++) {
+        for (int i = 0; i < Math.min(anchorLimit, sortedTables.size()); i++) {
             anchors.add(sortedTables.get(i).getKey());
         }
 
@@ -302,6 +340,9 @@ public class LuceneHybridRetrievalService {
         if (enableFkCompletion && anchors.size() >= 2) {
             List<String> bridgeTables = findShortestPathBridges(anchors, bundle.tree().relations(), tableRrf);
             for (String bridge : bridgeTables) {
+                if (finalTables.size() >= softCap && totalVisibleTables > 5) {
+                    break;
+                }
                 if (!finalTables.containsKey(bridge)) {
                     MetaTable mt = bundle.tableMap().get(bridge);
                     if (mt != null) {
@@ -317,24 +358,28 @@ public class LuceneHybridRetrievalService {
             }
         }
 
-        // If anchors were already connected (no bridge inserted), include 3rd candidate if relevant
-        // and run FK BFS again to bridge the 3rd table to existing anchors (supports 4-table joins e.g. BIRD/Spider)
-        if (finalTables.size() < 3 && sortedTables.size() >= 3) {
-            Map.Entry<String, Double> third = sortedTables.get(2);
-            double thirdThreshold = "HYBRID".equals(mode) ? 0.010 : 0.005;
-            if (!finalTables.containsKey(third.getKey()) && third.getValue() >= thirdThreshold) {
-                MetaTable mt = bundle.tableMap().get(third.getKey());
+        // If anchors were already connected, include next candidate if relevant and bridge it via FK BFS
+        int nextIdx = anchorLimit;
+        int expandTarget = totalVisibleTables <= 5 ? 3 : 5;
+        if (finalTables.size() < expandTarget && sortedTables.size() > nextIdx) {
+            Map.Entry<String, Double> extra = sortedTables.get(nextIdx);
+            double extraThreshold = "HYBRID".equals(mode) ? 0.010 : 0.005;
+            if (!finalTables.containsKey(extra.getKey()) && extra.getValue() >= extraThreshold) {
+                MetaTable mt = bundle.tableMap().get(extra.getKey());
                 if (mt != null) {
-                    finalTables.put(third.getKey(), new RetrievedTableEvidence(
+                    finalTables.put(extra.getKey(), new RetrievedTableEvidence(
                             mt.tableName(),
                             mt.displayName(),
                             tableSourceTag,
-                            round4(third.getValue())
+                            round4(extra.getValue())
                     ));
                     if (enableFkCompletion) {
                         List<String> expandedAnchors = new ArrayList<>(anchors);
-                        expandedAnchors.add(third.getKey());
+                        expandedAnchors.add(extra.getKey());
                         for (String bridge : findShortestPathBridges(expandedAnchors, bundle.tree().relations(), tableRrf)) {
+                            if (finalTables.size() >= softCap && totalVisibleTables > 5) {
+                                break;
+                            }
                             if (!finalTables.containsKey(bridge)) {
                                 MetaTable bridgeTbl = bundle.tableMap().get(bridge);
                                 if (bridgeTbl != null) {
@@ -405,13 +450,115 @@ public class LuceneHybridRetrievalService {
         );
     }
 
+    /**
+     * Bounded Search-Augmented Reasoning (ADR-004): when static guard reports UNKNOWN_TABLE or UNKNOWN_COLUMN,
+     * expand the retrieved schema subset with matching missing tables (up to 2) + FK bridges.
+     */
+    public SchemaRetrievalResult expandSchemaForRepair(
+            Long databaseId,
+            SchemaRetrievalResult current,
+            String offendingToken,
+            String repairQuery,
+            boolean enableFkCompletion
+    ) {
+        SchemaIndexBundle bundle = schemaIndices.get(databaseId);
+        if (bundle == null || current == null) {
+            return current;
+        }
+        Set<String> selected = new LinkedHashSet<>();
+        Map<String, RetrievedTableEvidence> merged = new LinkedHashMap<>();
+        for (RetrievedTableEvidence t : current.tables()) {
+            selected.add(t.tableName());
+            merged.put(t.tableName(), t);
+        }
+        if (selected.size() >= bundle.tableMap().size()) {
+            return current;
+        }
+
+        String token = offendingToken == null ? "" : offendingToken.trim().toLowerCase(Locale.ROOT);
+        int dot = token.lastIndexOf('.');
+        String bareToken = dot >= 0 ? token.substring(dot + 1) : token;
+        List<String> added = new ArrayList<>();
+
+        // 1. Direct match by table name or column name across non-selected tables
+        if (!bareToken.isBlank()) {
+            for (MetaTable mt : bundle.tableMap().values()) {
+                if (selected.contains(mt.tableName())) {
+                    continue;
+                }
+                boolean matchesTable = mt.tableName().toLowerCase(Locale.ROOT).contains(bareToken)
+                        || bareToken.contains(mt.tableName().toLowerCase(Locale.ROOT));
+                boolean matchesCol = mt.columns().stream()
+                        .anyMatch(c -> c.isVisible() && c.columnName().equalsIgnoreCase(bareToken));
+                if (matchesTable || matchesCol) {
+                    added.add(mt.tableName());
+                    if (added.size() >= 2) {
+                        break;
+                    }
+                }
+            }
+        }
+
+        // 2. If direct lookup found nothing, pull top-1 next candidate from BM25+Vector on repair query
+        if (added.isEmpty() && repairQuery != null && !repairQuery.isBlank()) {
+            double[] qVec = embeddingService.embed(repairQuery);
+            Map<String, Double> rrf = fuseRrf(bundle.directory(), "TABLE", repairQuery, qVec, bundle.tableVectors(), 10);
+            for (Map.Entry<String, Double> e : rrf.entrySet().stream()
+                    .sorted(Map.Entry.<String, Double>comparingByValue().reversed())
+                    .toList()) {
+                if (!selected.contains(e.getKey()) && e.getValue() > 0.005) {
+                    added.add(e.getKey());
+                    if (added.size() >= 2) {
+                        break;
+                    }
+                }
+            }
+        }
+
+        if (added.isEmpty()) {
+            return current;
+        }
+        for (String tbl : added) {
+            MetaTable mt = bundle.tableMap().get(tbl);
+            if (mt != null) {
+                selected.add(tbl);
+                merged.put(tbl, new RetrievedTableEvidence(mt.tableName(), mt.displayName(), "REPAIR_EXPANSION", 0.015));
+            }
+        }
+        if (enableFkCompletion && selected.size() >= 2) {
+            for (String bridge : findShortestPathBridges(new ArrayList<>(selected), bundle.tree().relations(), Map.of())) {
+                if (!merged.containsKey(bridge)) {
+                    MetaTable mt = bundle.tableMap().get(bridge);
+                    if (mt != null) {
+                        selected.add(bridge);
+                        merged.put(bridge, new RetrievedTableEvidence(mt.tableName(), mt.displayName(), "FK_PATH_COMPLETION", 0.015));
+                    }
+                }
+            }
+        }
+        List<RetrievedTableEvidence> updatedTables = new ArrayList<>(merged.values());
+        String updatedContext = buildSchemaPromptContext(
+                bundle.tree(),
+                updatedTables.stream().map(RetrievedTableEvidence::tableName).toList(),
+                current.rules()
+        );
+        return new SchemaRetrievalResult(
+                current.indexVersion(),
+                updatedTables,
+                current.columns(),
+                current.rules(),
+                updatedContext,
+                current.latencyMs()
+        );
+    }
+
     public List<RetrievedExampleEvidence> retrieveExamples(
             String sourceDbCode,
             String question,
             boolean enableExampleRetrieval,
             String excludeQuestionId
     ) {
-        return retrieveExamples(sourceDbCode, question, enableExampleRetrieval, excludeQuestionId, "SIMILAR", 3);
+        return retrieveExamples(sourceDbCode, question, enableExampleRetrieval, excludeQuestionId, "SIMILAR", 3, null);
     }
 
     public List<RetrievedExampleEvidence> retrieveExamples(
@@ -421,6 +568,18 @@ public class LuceneHybridRetrievalService {
             String excludeQuestionId,
             String exampleSelectionMode,
             int topKExamples
+    ) {
+        return retrieveExamples(sourceDbCode, question, enableExampleRetrieval, excludeQuestionId, exampleSelectionMode, topKExamples, null);
+    }
+
+    public List<RetrievedExampleEvidence> retrieveExamples(
+            String sourceDbCode,
+            String question,
+            boolean enableExampleRetrieval,
+            String excludeQuestionId,
+            String exampleSelectionMode,
+            int topKExamples,
+            String exampleDatasetSplit
     ) {
         if (!enableExampleRetrieval || topKExamples <= 0) {
             return List.of();
@@ -435,43 +594,65 @@ public class LuceneHybridRetrievalService {
             return List.of();
         }
 
+        // Strict cross-dataset split isolation:
+        // - If exampleDatasetSplit is explicitly specified (e.g. SPIDER_TRAIN / BIRD_TRAIN), restrict strictly to it.
+        // - Otherwise for built-in Chinese demo DBs, restrict to DEMO_CURATED so benchmark examples never pollute UI.
+        String effectiveSplit = (exampleDatasetSplit != null && !exampleDatasetSplit.isBlank())
+                ? exampleDatasetSplit.trim().toUpperCase(Locale.ROOT)
+                : (("campus_demo".equalsIgnoreCase(sourceDbCode) || "order_demo".equalsIgnoreCase(sourceDbCode))
+                ? "DEMO_CURATED"
+                : null);
+
+        Map<String, double[]> eligibleVectors = new LinkedHashMap<>();
+        List<FewShotExample> eligiblePool = new ArrayList<>();
+        for (FewShotExample ex : bundle.exampleMap().values()) {
+            if (!ex.isApproved() || !isSafeTrainSplit(ex.datasetSplit())) {
+                continue;
+            }
+            if (effectiveSplit != null && !effectiveSplit.equalsIgnoreCase(ex.datasetSplit())) {
+                continue;
+            }
+            if (isExcludedExample(ex, excludeQuestionId)) {
+                continue;
+            }
+            eligiblePool.add(ex);
+            String key = String.valueOf(ex.id());
+            double[] vec = bundle.vectors().get(key);
+            if (vec != null) {
+                eligibleVectors.put(key, vec);
+            }
+        }
+        if (eligiblePool.isEmpty()) {
+            return List.of();
+        }
+
         // RANDOM mode for RQ2 ablation (deterministic per question so reproducible)
         if ("RANDOM".equalsIgnoreCase(exampleSelectionMode)) {
-            List<FewShotExample> pool = new ArrayList<>();
-            for (FewShotExample ex : bundle.exampleMap().values()) {
-                if (!ex.isApproved() || !isSafeTrainSplit(ex.datasetSplit())) {
-                    continue;
-                }
-                if (isExcludedExample(ex, excludeQuestionId)) {
-                    continue;
-                }
-                pool.add(ex);
-            }
-            Collections.shuffle(pool, new Random((question == null ? "" : question).hashCode()));
+            Collections.shuffle(eligiblePool, new Random((question == null ? "" : question).hashCode()));
             List<RetrievedExampleEvidence> randomOut = new ArrayList<>();
-            for (int i = 0; i < Math.min(limit, pool.size()); i++) {
-                FewShotExample ex = pool.get(i);
+            for (int i = 0; i < Math.min(limit, eligiblePool.size()); i++) {
+                FewShotExample ex = eligiblePool.get(i);
                 randomOut.add(new RetrievedExampleEvidence(ex.id(), ex.sourceDbCode(), ex.datasetSplit(), ex.question(), 0.50));
             }
             return randomOut;
         }
 
         double[] qVec = embeddingService.embed(question);
-        Map<String, Double> rrf = fuseRrf(bundle.directory(), "EXAMPLE", question, qVec, bundle.vectors(), Math.max(10, limit * 3));
+        Map<String, Double> rrf = fuseRrf(bundle.directory(), "EXAMPLE", question, qVec, eligibleVectors, Math.max(40, limit * 10));
 
         List<RetrievedExampleEvidence> out = new ArrayList<>();
         for (Map.Entry<String, Double> entry : rrf.entrySet().stream()
                 .sorted(Map.Entry.<String, Double>comparingByValue().reversed())
                 .toList()) {
+            if (!eligibleVectors.containsKey(entry.getKey())) {
+                continue;
+            }
             Long exId = Long.parseLong(entry.getKey());
             FewShotExample ex = bundle.exampleMap().get(exId);
-            if (ex == null || !ex.isApproved() || !isSafeTrainSplit(ex.datasetSplit())) {
+            if (ex == null) {
                 continue;
             }
-            if (isExcludedExample(ex, excludeQuestionId)) {
-                continue;
-            }
-            double cosine = embeddingService.cosineSimilarity(qVec, bundle.vectors().get(entry.getKey()));
+            double cosine = embeddingService.cosineSimilarity(qVec, eligibleVectors.get(entry.getKey()));
             double adjusted = sourceDbCode != null && sourceDbCode.equalsIgnoreCase(ex.sourceDbCode())
                     ? Math.min(0.99, Math.max(cosine, 0.55) * 0.7 + entry.getValue() * 12.0)
                     : Math.min(0.95, Math.max(0.0, cosine) * 0.6 + entry.getValue() * 8.0);
@@ -604,6 +785,63 @@ public class LuceneHybridRetrievalService {
             throw ApiException.notFound("示例记录不存在: " + exampleId);
         }
         return refreshed;
+    }
+
+    public synchronized Map<String, Object> bulkUpsertExamples(
+            String datasetSplit,
+            List<SaveExampleRequest> items,
+            boolean replaceSplit,
+            Set<String> forbiddenDbCodes
+    ) {
+        String split = datasetSplit == null ? "" : datasetSplit.trim().toUpperCase(Locale.ROOT);
+        if (!isSafeTrainSplit(split)) {
+            throw ApiException.badRequest("防泄漏校验拒绝：批量导入严禁写入 DEV/TEST 评测集划分 (" + split + ")");
+        }
+        Set<String> blockedDbs = new LinkedHashSet<>();
+        if (forbiddenDbCodes != null) {
+            for (String code : forbiddenDbCodes) {
+                if (code != null && !code.isBlank()) {
+                    blockedDbs.add(code.trim().toLowerCase(Locale.ROOT));
+                }
+            }
+        }
+        for (SaveExampleRequest item : items) {
+            String dbCode = item.sourceDbCode() == null ? "" : item.sourceDbCode().trim().toLowerCase(Locale.ROOT);
+            if (blockedDbs.contains(dbCode)) {
+                throw ApiException.badRequest("防泄漏校验拒绝：训练集示例库禁止包含验证/测试库 (" + item.sourceDbCode() + ")");
+            }
+        }
+        int deleted = 0;
+        if (replaceSplit) {
+            deleted = jdbc.sql("DELETE FROM kb_fewshot_example WHERE dataset_split = :split")
+                    .param("split", split)
+                    .update();
+        }
+        int inserted = 0;
+        for (SaveExampleRequest item : items) {
+            int approved = (item.isApproved() == null || item.isApproved()) ? 1 : 0;
+            jdbc.sql("""
+                            INSERT INTO kb_fewshot_example (dataset_split, source_db_code, question, sql_text, schema_hint, difficulty, is_approved, created_at)
+                            VALUES (:split, :dbCode, :question, :sqlText, :hint, :diff, :approved, NOW())
+                            """)
+                    .param("split", split)
+                    .param("dbCode", item.sourceDbCode().trim())
+                    .param("question", item.question().trim())
+                    .param("sqlText", item.sqlText().trim())
+                    .param("hint", nonNull(item.schemaHint(), ""))
+                    .param("diff", nonNull(item.difficulty(), "MEDIUM").toUpperCase(Locale.ROOT))
+                    .param("approved", approved)
+                    .update();
+            inserted++;
+        }
+        IndexSnapshot snap = rebuildExampleIndex();
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("datasetSplit", split);
+        out.put("deleted", deleted);
+        out.put("inserted", inserted);
+        out.put("activeSnapshot", snap.versionTag());
+        out.put("totalIndexedDocs", snap.docCount());
+        return out;
     }
 
     public IndexSnapshot deleteExample(Long exampleId) {

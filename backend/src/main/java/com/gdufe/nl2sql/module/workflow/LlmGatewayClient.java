@@ -9,9 +9,11 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -28,6 +30,7 @@ public class LlmGatewayClient {
 
     private static final Logger log = LoggerFactory.getLogger(LlmGatewayClient.class);
     private static final String LOCAL_MODEL = "local-nl2sql-demo-v1";
+    private static final int MAX_API_RETRIES = 3;
 
     private final Nl2SqlProperties properties;
     private final ObjectMapper objectMapper;
@@ -40,7 +43,11 @@ public class LlmGatewayClient {
     ) {
         this.properties = properties;
         this.objectMapper = objectMapper;
-        this.restClient = restClientBuilder.build();
+        int timeoutSec = Math.max(20, properties.getLlm().getTimeoutSeconds());
+        SimpleClientHttpRequestFactory rf = new SimpleClientHttpRequestFactory();
+        rf.setConnectTimeout(Duration.ofSeconds(15));
+        rf.setReadTimeout(Duration.ofSeconds(timeoutSec));
+        this.restClient = restClientBuilder.requestFactory(rf).build();
     }
 
     public LlmGenerationOutput generate(
@@ -51,8 +58,20 @@ public class LlmGatewayClient {
             int attemptNo,
             String repairFeedback
     ) {
+        return generate(dbCode, question, schemaPromptContext, examples, attemptNo, repairFeedback, false);
+    }
+
+    public LlmGenerationOutput generate(
+            String dbCode,
+            String question,
+            String schemaPromptContext,
+            List<RetrievedExampleEvidence> examples,
+            int attemptNo,
+            String repairFeedback,
+            boolean benchmarkMode
+    ) {
         if (properties.getLlm().hasExternalApiKey()) {
-            return callExternalChatCompletions(dbCode, question, schemaPromptContext, examples, attemptNo, repairFeedback);
+            return callExternalChatCompletions(dbCode, question, schemaPromptContext, examples, attemptNo, repairFeedback, benchmarkMode);
         }
         return generateLocally(dbCode, question, schemaPromptContext, examples, attemptNo, repairFeedback);
     }
@@ -63,10 +82,25 @@ public class LlmGatewayClient {
             String schemaPromptContext,
             List<RetrievedExampleEvidence> examples,
             int attemptNo,
-            String repairFeedback
+            String repairFeedback,
+            boolean benchmarkMode
     ) {
         long startNanos = System.nanoTime();
-        String systemPrompt = """
+        String systemPrompt = benchmarkMode
+                ? """
+                You are a precise read-only NL2SQL generator for SQLite.
+                Respond ONLY with a single JSON object.
+                Choose EXACTLY ONE value for "action": "SQL", "CLARIFY", or "REJECT".
+                - When generating a query: {"action":"SQL","sql":"SELECT ...","clarification":"","suggestions":[]}
+                - When the question genuinely cannot be answered from the schema: {"action":"CLARIFY","sql":null,"clarification":"reason","suggestions":[]}
+                - When asked to modify/delete data: {"action":"REJECT","sql":null,"clarification":"reason","suggestions":[]}
+                Rules:
+                1. Output a single valid SQLite SELECT query (never INSERT/UPDATE/DELETE/DROP/ALTER/PRAGMA).
+                2. Use ONLY tables and columns from the provided Target DB schema context; never copy table/column names from reference few-shot examples.
+                3. Return ONLY the exact columns requested by the question, with proper JOIN, WHERE, GROUP BY, ORDER BY, and LIMIT when asked.
+                4. If External Evidence is provided, follow its formulas and value mappings strictly.
+                """
+                : """
                 You are a read-only NL2SQL generator for SQLite.
                 Respond ONLY with a single JSON object.
                 Choose EXACTLY ONE value for "action": "SQL", "CLARIFY", or "REJECT" (never output pipe-separated placeholders).
@@ -82,13 +116,6 @@ public class LlmGatewayClient {
         StringBuilder userPrompt = new StringBuilder();
         userPrompt.append("Target DB: ").append(dbCode).append("\n\n");
         userPrompt.append(schemaPromptContext).append("\n");
-        if (examples != null && !examples.isEmpty()) {
-            userPrompt.append("Reference Examples:\n");
-            for (RetrievedExampleEvidence ex : examples) {
-                userPrompt.append("- Q: ").append(ex.question()).append(" (").append(ex.sourceDb()).append(")\n");
-            }
-            userPrompt.append("\n");
-        }
         userPrompt.append("User Question: ").append(question).append("\n");
         if (repairFeedback != null && !repairFeedback.isBlank()) {
             userPrompt.append("\nPrevious Attempt #").append(attemptNo - 1)
@@ -104,34 +131,74 @@ public class LlmGatewayClient {
         String baseUrl = properties.getLlm().getApiBaseUrl();
         String endpoint = baseUrl.endsWith("/") ? baseUrl + "chat/completions" : baseUrl + "/chat/completions";
 
-        try {
-            JsonNode root = restClient.post()
-                    .uri(endpoint)
-                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + properties.getLlm().getApiKey().trim())
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .body(Map.of(
-                            "model", model,
-                            "temperature", properties.getLlm().getTemperature(),
-                            "response_format", Map.of("type", "json_object"),
-                            "messages", List.of(
-                                    Map.of("role", "system", "content", systemPrompt),
-                                    Map.of("role", "user", "content", userPrompt.toString())
-                            )
-                    ))
-                    .retrieve()
-                    .body(JsonNode.class);
+        String lastErr = "";
+        long backoffMs = 1000L;
+        for (int retry = 1; retry <= MAX_API_RETRIES; retry++) {
+            try {
+                JsonNode root = restClient.post()
+                        .uri(endpoint)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + properties.getLlm().getApiKey().trim())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body(Map.of(
+                                "model", model,
+                                "temperature", properties.getLlm().getTemperature(),
+                                "response_format", Map.of("type", "json_object"),
+                                "messages", List.of(
+                                        Map.of("role", "system", "content", systemPrompt),
+                                        Map.of("role", "user", "content", userPrompt.toString())
+                                )
+                        ))
+                        .retrieve()
+                        .body(JsonNode.class);
 
-            int latencyMs = elapsedMs(startNanos);
-            if (root == null || !root.has("choices") || root.get("choices").isEmpty()) {
-                return new LlmGenerationOutput("CLARIFY", null, "外部模型未返回有效内容，请稍后重试。", List.of(), model, 0, 0, latencyMs);
+                int latencyMs = elapsedMs(startNanos);
+                if (root == null || !root.has("choices") || root.get("choices").isEmpty()) {
+                    lastErr = "empty choices in response";
+                    if (retry < MAX_API_RETRIES) {
+                        sleepQuietly(backoffMs);
+                        backoffMs = (long) (backoffMs * 2.5);
+                        continue;
+                    }
+                    return benchmarkMode
+                            ? new LlmGenerationOutput("API_ERROR", null, "External LLM returned empty choices", List.of(), model, 0, 0, latencyMs)
+                            : new LlmGenerationOutput("CLARIFY", null, "外部模型未返回有效内容，请稍后重试。", List.of(), model, 0, 0, latencyMs);
+                }
+                String content = root.get("choices").get(0).path("message").path("content").asText("");
+                int promptTokens = root.path("usage").path("prompt_tokens").asInt(estimateTokens(systemPrompt + userPrompt));
+                int completionTokens = root.path("usage").path("completion_tokens").asInt(estimateTokens(content));
+                return parseStructuredOutput(content, model, promptTokens, completionTokens, latencyMs);
+            } catch (Exception e) {
+                lastErr = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+                log.warn("External LLM API attempt {}/{} failed (db={}, benchmarkMode={}): {}",
+                        retry, MAX_API_RETRIES, dbCode, benchmarkMode, lastErr);
+                if (retry < MAX_API_RETRIES) {
+                    sleepQuietly(backoffMs);
+                    backoffMs = (long) (backoffMs * 2.5);
+                }
             }
-            String content = root.get("choices").get(0).path("message").path("content").asText("");
-            int promptTokens = root.path("usage").path("prompt_tokens").asInt(estimateTokens(systemPrompt + userPrompt));
-            int completionTokens = root.path("usage").path("completion_tokens").asInt(estimateTokens(content));
-            return parseStructuredOutput(content, model, promptTokens, completionTokens, latencyMs);
-        } catch (Exception e) {
-            log.warn("External LLM API failed, falling back to local structured provider: {}", e.getMessage());
-            return generateLocally(dbCode, question, schemaPromptContext, examples, attemptNo, repairFeedback);
+        }
+
+        if (benchmarkMode) {
+            return new LlmGenerationOutput(
+                    "API_ERROR",
+                    null,
+                    "External LLM API failed after " + MAX_API_RETRIES + " retries: " + lastErr,
+                    List.of(),
+                    model,
+                    0,
+                    0,
+                    elapsedMs(startNanos)
+            );
+        }
+        log.warn("External LLM API exhausted retries in demo mode, falling back to local structured provider");
+        return generateLocally(dbCode, question, schemaPromptContext, examples, attemptNo, repairFeedback);
+    }
+
+    private static void sleepQuietly(long ms) {
+        try {
+            Thread.sleep(ms);
+        } catch (InterruptedException ie) {
+            Thread.currentThread().interrupt();
         }
     }
 
