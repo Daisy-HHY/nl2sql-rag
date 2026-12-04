@@ -2,7 +2,6 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import type { DatabaseInfo, DatabaseSchemaTree, QueryExecutionResponse, UserProfile } from '@/types/api'
 import { apiService } from '@/api/service'
-import { MOCK_QUERY_RESPONSES } from '@/mock/demoData'
 
 export const useAppStore = defineStore('app', () => {
   const storedToken = localStorage.getItem('nl2sql_token')
@@ -22,7 +21,7 @@ export const useAppStore = defineStore('app', () => {
   const databases = ref<DatabaseInfo[]>([])
   const activeDatabaseId = ref<number>(1)
   const activeSchema = ref<DatabaseSchemaTree | null>(null)
-  const currentQuery = ref<QueryExecutionResponse>(MOCK_QUERY_RESPONSES.success_bar)
+  const currentQuery = ref<QueryExecutionResponse | null>(null)
   const isQueryRunning = ref(false)
 
   // Research ablation badges (for workspace transparency, synced with backend eval options later)
@@ -50,6 +49,9 @@ export const useAppStore = defineStore('app', () => {
   }
 
   async function selectDatabase(dbId: number): Promise<void> {
+    if (activeDatabaseId.value !== dbId) {
+      currentQuery.value = null
+    }
     activeDatabaseId.value = dbId
     activeSchema.value = await apiService.getDatabaseSchema(dbId)
   }

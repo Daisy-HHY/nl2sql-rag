@@ -8,12 +8,14 @@
     <div class="kv-grid">
       <div class="kv-item">
         <div class="kv-label">端到端总耗时</div>
-        <div class="mono kv-val">{{ query.diagnostics.totalLatencyMs }} ms</div>
+        <div class="mono kv-val">
+          {{ query ? `${query.diagnostics.totalLatencyMs} ms` : '-' }}
+        </div>
       </div>
       <div class="kv-item">
         <div class="kv-label">累计 Token</div>
         <div class="mono kv-val">
-          {{ query.diagnostics.promptTokens + query.diagnostics.completionTokens }}
+          {{ query ? query.diagnostics.promptTokens + query.diagnostics.completionTokens : '-' }}
         </div>
       </div>
     </div>
@@ -24,7 +26,8 @@
         <span>① RAG 检索召回依据</span>
         <span class="mono">RRF + FK BFS</span>
       </h4>
-      <template v-if="query.retrievedEvidence">
+      <div v-if="!query" class="empty-note">尚未执行查询，暂无检索召回依据。</div>
+      <template v-else-if="query.retrievedEvidence">
         <div
           v-for="t in query.retrievedEvidence.tables"
           :key="t.tableName"
@@ -64,7 +67,8 @@
         <span>② SQL 实际使用依据</span>
         <span class="mono">JSqlParser AST</span>
       </h4>
-      <template v-if="query.usedEvidence">
+      <div v-if="!query" class="empty-note">尚未执行查询，暂无 AST 使用依据。</div>
+      <template v-else-if="query.usedEvidence">
         <div class="ev-row">
           <span>实际使用表</span>
           <span class="tag-group">
@@ -107,18 +111,21 @@
         <span>③ 生成与修正轨迹</span>
         <span class="mono">上限 2 次</span>
       </h4>
-      <div
-        v-for="a in query.diagnostics.attempts"
-        :key="a.attemptNo"
-        class="timeline-item"
-        :class="a.validationPassed && a.execPassed ? 'ok' : 'fail'"
-      >
-        <div class="timeline-head">
-          <span>Attempt #{{ a.attemptNo }} · {{ a.errorCategory ?? 'PASSED' }}</span>
-          <span class="mono muted">({{ a.latencyMs }}ms)</span>
+      <div v-if="!query" class="empty-note">尚未执行查询，暂无生成与修正轨迹。</div>
+      <template v-else>
+        <div
+          v-for="a in query.diagnostics.attempts"
+          :key="a.attemptNo"
+          class="timeline-item"
+          :class="a.validationPassed && a.execPassed ? 'ok' : 'fail'"
+        >
+          <div class="timeline-head">
+            <span>Attempt #{{ a.attemptNo }} · {{ a.errorCategory ?? 'PASSED' }}</span>
+            <span class="mono muted">({{ a.latencyMs }}ms)</span>
+          </div>
+          <div class="timeline-msg">{{ a.diagnosticMsg }}</div>
         </div>
-        <div class="timeline-msg">{{ a.diagnosticMsg }}</div>
-      </div>
+      </template>
     </section>
   </aside>
 </template>
@@ -127,7 +134,7 @@
 import type { QueryExecutionResponse } from '@/types/api'
 
 defineProps<{
-  query: QueryExecutionResponse
+  query: QueryExecutionResponse | null
 }>()
 </script>
 

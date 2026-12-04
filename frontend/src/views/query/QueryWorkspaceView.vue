@@ -14,7 +14,7 @@
       <!-- 6-Stage Controlled Workflow Pipeline Stepper -->
       <div class="stepper">
         <div
-          v-for="(step, index) in query.pipelineSteps"
+          v-for="(step, index) in displaySteps"
           :key="step.name"
           class="step-chip"
           :class="step.state"
@@ -24,8 +24,17 @@
         </div>
       </div>
 
-      <!-- 4-State Semantic Feedback Banner -->
-      <div class="status-banner" :class="`status-${query.finalStatus}`">
+      <!-- Semantic Feedback Banner (Idle vs 4 Execution States) -->
+      <div v-if="!query" class="status-banner status-IDLE">
+        <div class="status-text">
+          <strong>待查询</strong>
+          <span class="status-sep">—</span>
+          <span>请输入自然语言问题，或点击上方快捷演示发起真实检索与校验。</span>
+        </div>
+        <span class="mono status-tag">尝试 - 次 · -</span>
+      </div>
+
+      <div v-else class="status-banner" :class="`status-${query.finalStatus}`">
         <div class="status-text">
           <strong>{{ query.badgeText }}</strong>
           <span class="status-sep">—</span>
@@ -36,8 +45,16 @@
         </span>
       </div>
 
+      <!-- Idle Welcome Card before first query -->
+      <section v-if="!query" class="surface-card idle-card">
+        <div class="idle-title">尚未执行查询</div>
+        <p class="idle-desc">
+          提交问题后，系统将依次执行意图预检、Schema 混合检索与外键图补全、相似示例检索、LLM 结构化生成、JSqlParser 四层静态校验及只读 SQLite 执行，并在此展示真实表格、规则图表与双轨依据。
+        </p>
+      </section>
+
       <!-- SUCCESS: Result Tabs (Table / Rule-based ECharts / SQL) -->
-      <template v-if="query.finalStatus === 'SUCCESS' && query.result">
+      <template v-else-if="query.finalStatus === 'SUCCESS' && query.result">
         <section class="surface-card result-card">
           <div class="result-tabs-head">
             <div class="tab-group">
@@ -158,6 +175,11 @@
           </div>
         </div>
       </section>
+      <!-- FAILED Branch -->
+      <section v-else-if="query && query.finalStatus === 'FAILED'" class="surface-card branch-card">
+        <h3 class="branch-title danger">未能在允许重试次数内生成合法可执行 SQL</h3>
+        <p class="branch-desc">{{ query.statusMessage }}</p>
+      </section>
     </main>
 
     <!-- Right Docked RAG vs AST Dual-Track Evidence Inspector -->
@@ -169,23 +191,34 @@
 import { computed, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useAppStore } from '@/stores/appStore'
+import type { PipelineStep } from '@/types/api'
 import QueryComposer from '@/components/QueryComposer.vue'
 import AutoChart from '@/components/AutoChart.vue'
 import EvidenceInspector from '@/components/EvidenceInspector.vue'
 
+const IDLE_PIPELINE_STEPS: PipelineStep[] = [
+  { name: '意图预检', state: 'idle', durationMs: '-' },
+  { name: 'Schema 混合检索 + FK 补全', state: 'idle', durationMs: '-' },
+  { name: '无泄漏示例检索', state: 'idle', durationMs: '-' },
+  { name: 'LLM 结构化生成', state: 'idle', durationMs: '-' },
+  { name: 'JSqlParser 静态校验', state: 'idle', durationMs: '-' },
+  { name: 'SQLite 只读执行', state: 'idle', durationMs: '-' }
+]
+
 const store = useAppStore()
 const query = computed(() => store.currentQuery)
-const questionInput = ref(store.currentQuery.question)
+const displaySteps = computed(() => query.value?.pipelineSteps ?? IDLE_PIPELINE_STEPS)
+const questionInput = ref(store.currentQuery?.question ?? '')
 const activeTab = ref<'table' | 'chart' | 'sql'>('table')
 
 async function handleRunQuery(q: string): Promise<void> {
   questionInput.value = q
   await store.executeQuestion(q)
-  activeTab.value = store.currentQuery.chartRecommendation.supported ? 'table' : 'table'
+  activeTab.value = 'table'
 }
 
 async function copySql(): Promise<void> {
-  if (!query.value.finalSql) return
+  if (!query.value?.finalSql) return
   try {
     await navigator.clipboard.writeText(query.value.finalSql)
     ElMessage.success('SQL 已复制到剪贴板')
@@ -199,7 +232,7 @@ async function copySql(): Promise<void> {
 .query-page {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 360px;
-  min-height: calc(100vh - 52px);
+  min-height: calc(100vh - 56px);
 }
 
 .main-col {
@@ -266,6 +299,30 @@ async function copySql(): Promise<void> {
   border-radius: 8px;
   border: 1px solid var(--border);
   font-size: 13px;
+}
+
+.status-IDLE {
+  background: var(--bg-surface);
+  border-color: var(--border);
+  color: var(--ink-secondary);
+}
+
+.idle-card {
+  padding: 20px 18px;
+}
+
+.idle-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink-primary);
+  margin-bottom: 6px;
+}
+
+.idle-desc {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ink-muted);
+  line-height: 1.65;
 }
 
 .status-SUCCESS {
