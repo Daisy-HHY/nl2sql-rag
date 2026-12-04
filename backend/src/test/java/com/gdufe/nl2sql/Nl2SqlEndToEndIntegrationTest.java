@@ -13,6 +13,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.TestPropertySource;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -24,6 +25,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("local-pgcompat")
+@TestPropertySource(properties = {
+        "nl2sql.llm.api-key=",
+        "nl2sql.embedding.api-key="
+})
 class Nl2SqlEndToEndIntegrationTest {
 
     @Autowired
@@ -227,6 +232,160 @@ class Nl2SqlEndToEndIntegrationTest {
         assertEquals("SUCCESS", fullSchemaData.path("finalStatus").asText());
         assertEquals(5, fullSchemaData.path("retrievedEvidence").path("tables").size());
         assertEquals(0, fullSchemaData.path("retrievedEvidence").path("examples").size());
+
+        // Sub-ablation: BM25-only + enableFkCompletion=false + RANDOM examples + BIRD evidence
+        Map<String, Object> reqSubAblation = new LinkedHashMap<>();
+        reqSubAblation.put("databaseCode", "campus_demo");
+        reqSubAblation.put("question", "查询近四个学期计算机学院学生选课平均成绩的变化趋势");
+        reqSubAblation.put("evidence", "有效成绩需满足 enrollments.score IS NOT NULL");
+        reqSubAblation.put("enableSchemaRetrieval", true);
+        reqSubAblation.put("schemaRetrievalMode", "BM25");
+        reqSubAblation.put("enableFkCompletion", false);
+        reqSubAblation.put("enableExampleRetrieval", true);
+        reqSubAblation.put("exampleSelectionMode", "RANDOM");
+        reqSubAblation.put("topKExamples", 2);
+        reqSubAblation.put("enableRepair", true);
+
+        ResponseEntity<JsonNode> subResp = exchangePost("/api/v1/eval/run-single", reqSubAblation, adminToken);
+        assertEquals(HttpStatus.OK, subResp.getStatusCode());
+        JsonNode subData = subResp.getBody().path("data");
+        assertEquals("SUCCESS", subData.path("finalStatus").asText());
+        assertTrue(subData.path("retrievedEvidence").path("examples").size() <= 2);
+        for (JsonNode t : subData.path("retrievedEvidence").path("tables")) {
+            assertFalse("FK_PATH_COMPLETION".equals(t.path("source").asText()),
+                    "FK_PATH_COMPLETION should be disabled when enableFkCompletion=false");
+        }
+    }
+
+    @Test
+    void supportsMetadataEditRuleDeleteExampleCrudAndSqliteRegistration() {
+        // 1. Read campus_demo schema & pick students table + student_status column
+        JsonNode schemaBefore = exchangeGet("/api/v1/databases/" + campusDbId + "/schema", adminToken)
+                .getBody().path("data");
+        JsonNode studentsTbl = null;
+        for (JsonNode t : schemaBefore.path("tables")) {
+            if ("students".equals(t.path("tableName").asText())) {
+                studentsTbl = t;
+                break;
+            }
+        }
+        assertNotNull(studentsTbl);
+        long tableId = studentsTbl.path("id").asLong();
+        String origTableDesc = studentsTbl.path("businessDesc").asText();
+
+        // Update table displayName & businessDesc -> triggers index rebuild & persists
+        ResponseEntity<JsonNode> tblPut = exchangePut(
+                "/api/v1/metadata/tables/" + tableId,
+                Map.of("displayName", "在校学生档案表", "businessDesc", "学生基础档案与学籍状态（已编辑）", "isVisible", true),
+                adminToken
+        );
+        assertEquals(HttpStatus.OK, tblPut.getStatusCode());
+        assertTrue(tblPut.getBody().path("data").path("updated").asBoolean());
+        assertFalse(tblPut.getBody().path("data").path("activeSnapshot").asText().isBlank());
+
+        // Update column displayName & enumDict
+        long colId = studentsTbl.path("columns").get(0).path("id").asLong();
+        ResponseEntity<JsonNode> colPut = exchangePut(
+                "/api/v1/metadata/columns/" + colId,
+                Map.of("displayName", "学生主键ID", "businessDesc", "唯一自增主键", "enumDict", Map.of("sample", "示例")),
+                adminToken
+        );
+        assertEquals(HttpStatus.OK, colPut.getStatusCode());
+        assertTrue(colPut.getBody().path("data").path("updated").asBoolean());
+
+        // Verify persisted via GET /schema
+        JsonNode schemaAfter = exchangeGet("/api/v1/databases/" + campusDbId + "/schema", adminToken)
+                .getBody().path("data");
+        boolean verifiedTbl = false;
+        boolean verifiedCol = false;
+        for (JsonNode t : schemaAfter.path("tables")) {
+            if (t.path("id").asLong() == tableId) {
+                verifiedTbl = "在校学生档案表".equals(t.path("displayName").asText());
+                for (JsonNode c : t.path("columns")) {
+                    if (c.path("id").asLong() == colId) {
+                        verifiedCol = "学生主键ID".equals(c.path("displayName").asText())
+                                && "示例".equals(c.path("enumDict").path("sample").asText());
+                    }
+                }
+            }
+        }
+        assertTrue(verifiedTbl, "Updated table displayName should persist");
+        assertTrue(verifiedCol, "Updated column displayName & enumDict should persist");
+
+        // Restore original table metadata & clear test enumDict
+        exchangePut("/api/v1/metadata/tables/" + tableId,
+                Map.of("displayName", "学生表", "businessDesc", origTableDesc, "isVisible", true), adminToken);
+        exchangePut("/api/v1/metadata/columns/" + colId,
+                Map.of("displayName", "学生ID", "enumDict", Map.of()), adminToken);
+
+        // 2. Business rule create + delete round-trip
+        ResponseEntity<JsonNode> ruleCreate = exchangePost(
+                "/api/v1/databases/" + campusDbId + "/rules",
+                Map.of("ruleName", "临时测试规则", "keywords", "临时测试", "ruleContent", "score >= 60", "relatedTables", "enrollments"),
+                adminToken
+        );
+        assertEquals(HttpStatus.OK, ruleCreate.getStatusCode());
+        long ruleId = ruleCreate.getBody().path("data").path("id").asLong();
+        ResponseEntity<JsonNode> ruleDel = exchangeDelete("/api/v1/rules/" + ruleId, adminToken);
+        assertEquals(HttpStatus.OK, ruleDel.getStatusCode());
+        assertTrue(ruleDel.getBody().path("data").path("deleted").asBoolean());
+
+        // 3. Example CRUD + anti-leakage guard
+        ResponseEntity<JsonNode> leakResp = exchangePost(
+                "/api/v1/examples",
+                Map.of(
+                        "datasetSplit", "SPIDER_DEV",
+                        "sourceDbCode", "campus_demo",
+                        "question", "泄漏测试",
+                        "sqlText", "SELECT COUNT(*) FROM students"
+                ),
+                adminToken
+        );
+        assertEquals(HttpStatus.BAD_REQUEST, leakResp.getStatusCode());
+
+        ResponseEntity<JsonNode> exCreate = exchangePost(
+                "/api/v1/examples",
+                Map.of(
+                        "datasetSplit", "DEMO_CURATED",
+                        "sourceDbCode", "campus_demo",
+                        "question", "统计每个学院的专业数量",
+                        "sqlText", "SELECT c.college_name, COUNT(*) AS major_cnt FROM majors m JOIN colleges c ON m.college_id = c.college_id GROUP BY c.college_id, c.college_name",
+                        "schemaHint", "colleges,majors",
+                        "difficulty", "EASY",
+                        "isApproved", true
+                ),
+                adminToken
+        );
+        assertEquals(HttpStatus.OK, exCreate.getStatusCode());
+        long exId = exCreate.getBody().path("data").path("id").asLong();
+
+        ResponseEntity<JsonNode> exUpdate = exchangePut(
+                "/api/v1/examples/" + exId,
+                Map.of(
+                        "datasetSplit", "DEMO_CURATED",
+                        "sourceDbCode", "campus_demo",
+                        "question", "统计每个学院开设的本科专业数量",
+                        "sqlText", "SELECT c.college_name, COUNT(*) AS major_cnt FROM majors m JOIN colleges c ON m.college_id = c.college_id GROUP BY c.college_id, c.college_name",
+                        "schemaHint", "colleges,majors",
+                        "difficulty", "MEDIUM",
+                        "isApproved", true
+                ),
+                adminToken
+        );
+        assertEquals(HttpStatus.OK, exUpdate.getStatusCode());
+        assertEquals("MEDIUM", exUpdate.getBody().path("data").path("difficulty").asText());
+
+        ResponseEntity<JsonNode> exDel = exchangeDelete("/api/v1/examples/" + exId, adminToken);
+        assertEquals(HttpStatus.OK, exDel.getStatusCode());
+        assertTrue(exDel.getBody().path("data").path("deleted").asBoolean());
+
+        // 4. Register nonexistent SQLite rejected cleanly
+        ResponseEntity<JsonNode> badReg = exchangePost(
+                "/api/v1/eval/register-sqlite",
+                Map.of("dbCode", "bad_db", "sqlitePath", "nonexistent_file.sqlite"),
+                adminToken
+        );
+        assertEquals(HttpStatus.BAD_REQUEST, badReg.getStatusCode());
     }
 
     private String loginAndGetToken(String username, String password, String expectedRole) {
@@ -258,5 +417,22 @@ class Nl2SqlEndToEndIntegrationTest {
             headers.setBearerAuth(token);
         }
         return restTemplate.exchange(path, HttpMethod.POST, new HttpEntity<>(body, headers), JsonNode.class);
+    }
+
+    private ResponseEntity<JsonNode> exchangePut(String path, Object body, String token) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        if (token != null) {
+            headers.setBearerAuth(token);
+        }
+        return restTemplate.exchange(path, HttpMethod.PUT, new HttpEntity<>(body, headers), JsonNode.class);
+    }
+
+    private ResponseEntity<JsonNode> exchangeDelete(String path, String token) {
+        HttpHeaders headers = new HttpHeaders();
+        if (token != null) {
+            headers.setBearerAuth(token);
+        }
+        return restTemplate.exchange(path, HttpMethod.DELETE, new HttpEntity<>(headers), JsonNode.class);
     }
 }

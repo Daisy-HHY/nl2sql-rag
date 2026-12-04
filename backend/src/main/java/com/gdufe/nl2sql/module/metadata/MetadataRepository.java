@@ -199,8 +199,13 @@ public class MetadataRepository {
                 .list();
     }
 
-    public void updateTable(Long tableId, UpdateTableRequest req) {
-        int updated = jdbc.sql("""
+    public Long updateTable(Long tableId, UpdateTableRequest req) {
+        Long databaseId = jdbc.sql("SELECT database_id FROM meta_table WHERE id = :id")
+                .param("id", tableId)
+                .query(Long.class)
+                .optional()
+                .orElseThrow(() -> ApiException.notFound("表元数据不存在: " + tableId));
+        jdbc.sql("""
                         UPDATE meta_table
                         SET display_name = COALESCE(:displayName, display_name),
                             business_desc = COALESCE(:businessDesc, business_desc),
@@ -213,32 +218,39 @@ public class MetadataRepository {
                 .param("isVisible", req.isVisible() == null ? null : (req.isVisible() ? 1 : 0))
                 .param("id", tableId)
                 .update();
-        if (updated == 0) {
-            throw ApiException.notFound("表元数据不存在: " + tableId);
-        }
+        return databaseId;
     }
 
-    public void updateColumn(Long columnId, UpdateColumnRequest req) {
-        String enumJson = req.enumDict() == null ? null : toJson(req.enumDict());
+    public Long updateColumn(Long columnId, UpdateColumnRequest req) {
+        Long databaseId = jdbc.sql("SELECT database_id FROM meta_column WHERE id = :id")
+                .param("id", columnId)
+                .query(Long.class)
+                .optional()
+                .orElseThrow(() -> ApiException.notFound("字段元数据不存在: " + columnId));
+        boolean updateEnum = req.enumDict() != null;
+        String enumJson = (req.enumDict() == null || req.enumDict().isEmpty()) ? null : toJson(req.enumDict());
+        String enumClause = updateEnum
+                ? (enumJson == null ? "NULL" : dialect.jsonParam("enumJson"))
+                : "enum_dict_json";
         String sql = """
                 UPDATE meta_column
                 SET display_name = COALESCE(:displayName, display_name),
                     business_desc = COALESCE(:businessDesc, business_desc),
-                    enum_dict_json = COALESCE(%s, enum_dict_json),
+                    enum_dict_json = %s,
                     is_visible = COALESCE(:isVisible, is_visible),
                     updated_at = NOW()
                 WHERE id = :id
-                """.formatted(dialect.jsonParam("enumJson"));
-        int updated = jdbc.sql(sql)
+                """.formatted(enumClause);
+        JdbcClient.StatementSpec spec = jdbc.sql(sql)
                 .param("displayName", req.displayName())
                 .param("businessDesc", req.businessDesc())
-                .param("enumJson", enumJson)
                 .param("isVisible", req.isVisible() == null ? null : (req.isVisible() ? 1 : 0))
-                .param("id", columnId)
-                .update();
-        if (updated == 0) {
-            throw ApiException.notFound("字段元数据不存在: " + columnId);
+                .param("id", columnId);
+        if (updateEnum && enumJson != null) {
+            spec = spec.param("enumJson", enumJson);
         }
+        spec.update();
+        return databaseId;
     }
 
     public List<BusinessRule> listBusinessRules(Long databaseId) {
@@ -278,13 +290,81 @@ public class MetadataRepository {
         return listBusinessRules(databaseId).get(0);
     }
 
-    public void deleteRule(Long ruleId) {
-        int removed = jdbc.sql("DELETE FROM kb_business_rule WHERE id = :id")
+    public Long deleteRule(Long ruleId) {
+        Long databaseId = jdbc.sql("SELECT database_id FROM kb_business_rule WHERE id = :id")
+                .param("id", ruleId)
+                .query(Long.class)
+                .optional()
+                .orElseThrow(() -> ApiException.notFound("业务规则不存在: " + ruleId));
+        jdbc.sql("DELETE FROM kb_business_rule WHERE id = :id")
                 .param("id", ruleId)
                 .update();
-        if (removed == 0) {
-            throw ApiException.notFound("业务规则不存在: " + ruleId);
+        return databaseId;
+    }
+
+    public Long upsertSqliteDatabase(String dbCode, String dbName, String sqlitePath, String description) {
+        String code = dbCode.trim();
+        String name = (dbName == null || dbName.isBlank()) ? code : dbName.trim();
+        String desc = description == null ? "" : description.trim();
+        Long existing = jdbc.sql("SELECT id FROM ds_database WHERE db_code = :code")
+                .param("code", code)
+                .query(Long.class)
+                .optional()
+                .orElse(null);
+        if (existing != null) {
+            jdbc.sql("""
+                            UPDATE ds_database
+                            SET db_name = :name,
+                                db_type = 'SQLITE',
+                                connection_ref = :conn,
+                                description = :desc,
+                                status = 1,
+                                updated_at = NOW()
+                            WHERE id = :id
+                            """)
+                    .param("name", name)
+                    .param("conn", sqlitePath)
+                    .param("desc", desc)
+                    .param("id", existing)
+                    .update();
+            return existing;
         }
+        jdbc.sql("""
+                        INSERT INTO ds_database (db_code, db_name, db_type, connection_ref, description, status, created_at, updated_at)
+                        VALUES (:code, :name, 'SQLITE', :conn, :desc, 1, NOW(), NOW())
+                        """)
+                .param("code", code)
+                .param("name", name)
+                .param("conn", sqlitePath)
+                .param("desc", desc)
+                .update();
+        return jdbc.sql("SELECT id FROM ds_database WHERE db_code = :code")
+                .param("code", code)
+                .query(Long.class)
+                .single();
+    }
+
+    public Long deleteRegisteredDatabase(String dbCode) {
+        String code = dbCode == null ? "" : dbCode.trim();
+        if ("campus_demo".equalsIgnoreCase(code) || "order_demo".equalsIgnoreCase(code)) {
+            throw ApiException.badRequest("禁止删除内置核心演示数据源: " + code);
+        }
+        Long dbId = jdbc.sql("SELECT id FROM ds_database WHERE db_code = :code")
+                .param("code", code)
+                .query(Long.class)
+                .optional()
+                .orElseThrow(() -> ApiException.notFound("数据源编码不存在: " + code));
+        jdbc.sql("DELETE FROM query_attempt_log WHERE query_id IN (SELECT id FROM query_record WHERE database_id = :dbId)")
+                .param("dbId", dbId)
+                .update();
+        jdbc.sql("DELETE FROM query_record WHERE database_id = :dbId").param("dbId", dbId).update();
+        jdbc.sql("DELETE FROM kb_index_snapshot WHERE database_id = :dbId").param("dbId", dbId).update();
+        jdbc.sql("DELETE FROM kb_business_rule WHERE database_id = :dbId").param("dbId", dbId).update();
+        jdbc.sql("DELETE FROM meta_relation WHERE database_id = :dbId").param("dbId", dbId).update();
+        jdbc.sql("DELETE FROM meta_column WHERE database_id = :dbId").param("dbId", dbId).update();
+        jdbc.sql("DELETE FROM meta_table WHERE database_id = :dbId").param("dbId", dbId).update();
+        jdbc.sql("DELETE FROM ds_database WHERE id = :dbId").param("dbId", dbId).update();
+        return dbId;
     }
 
     private DatabaseInfo toDatabaseInfo(DatabaseInternal db) {
@@ -325,7 +405,8 @@ public class MetadataRepository {
         }
         try {
             String normalized = unwrapH2JsonString(json);
-            return mapper.readValue(normalized, new TypeReference<Map<String, String>>() {});
+            Map<String, String> map = mapper.readValue(normalized, new TypeReference<Map<String, String>>() {});
+            return (map == null || map.isEmpty()) ? null : map;
         } catch (Exception e) {
             return null;
         }

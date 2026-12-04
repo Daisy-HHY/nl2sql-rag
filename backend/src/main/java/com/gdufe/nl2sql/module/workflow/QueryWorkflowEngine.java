@@ -132,18 +132,39 @@ public class QueryWorkflowEngine {
         }
         int precheckMs = elapsedMs(precheckStart);
 
-        // Stage 2: Schema-Aware Retrieval (switch S)
-        SchemaRetrievalResult schemaRet = retrievalService.retrieveSchema(databaseId, question, options.enableSchemaRetrieval());
+        // Stage 2: Schema-Aware Retrieval (switch S + mode + FK BFS toggle; include BIRD evidence in retrieval query)
+        String schemaRetrievalQuery = (options.evidence() != null && !options.evidence().isBlank())
+                ? (question + " " + options.evidence().trim())
+                : question;
+        SchemaRetrievalResult schemaRet = retrievalService.retrieveSchema(
+                databaseId,
+                schemaRetrievalQuery,
+                options.enableSchemaRetrieval(),
+                options.schemaRetrievalMode(),
+                options.enableFkCompletion()
+        );
 
-        // Stage 3: Leakage-Safe Few-Shot Example Retrieval (switch E)
+        // Stage 3: Leakage-Safe Few-Shot Example Retrieval (switch E + SIMILAR/RANDOM + topK)
         long exStart = System.nanoTime();
         List<RetrievedExampleEvidence> examples = retrievalService.retrieveExamples(
                 db.dbCode(),
                 question,
                 options.enableExampleRetrieval(),
-                options.excludeQuestionId()
+                options.excludeQuestionId(),
+                options.exampleSelectionMode(),
+                options.topKExamples()
         );
         int exMs = elapsedMs(exStart);
+
+        StringBuilder promptContextBuilder = new StringBuilder(schemaRet.schemaPromptContext());
+        if (options.evidence() != null && !options.evidence().isBlank()) {
+            promptContextBuilder.append("\nExternal Evidence:\n").append(options.evidence().trim()).append('\n');
+        }
+        String exampleSqlSection = retrievalService.buildExamplePromptSection(examples);
+        if (!exampleSqlSection.isBlank()) {
+            promptContextBuilder.append('\n').append(exampleSqlSection);
+        }
+        String enrichedPromptContext = promptContextBuilder.toString();
 
         RetrievedEvidence retrievedEvidence = new RetrievedEvidence(
                 schemaRet.indexVersion(),
@@ -179,7 +200,7 @@ public class QueryWorkflowEngine {
             LlmGenerationOutput llmOut = llmGatewayClient.generate(
                     db.dbCode(),
                     question,
-                    schemaRet.schemaPromptContext(),
+                    enrichedPromptContext,
                     examples,
                     attemptNo,
                     repairFeedback

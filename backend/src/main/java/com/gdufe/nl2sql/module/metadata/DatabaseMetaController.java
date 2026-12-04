@@ -74,8 +74,14 @@ public class DatabaseMetaController {
             @RequestBody UpdateTableRequest body
     ) {
         JwtAuthInterceptor.requireAdmin(request);
-        metadataRepository.updateTable(tableId, body);
-        return ApiResult.ok(Map.of("tableId", tableId, "updated", true));
+        Long databaseId = metadataRepository.updateTable(tableId, body);
+        IndexSnapshot snapshot = retrievalService.rebuildSchemaIndex(databaseId);
+        return ApiResult.ok(Map.of(
+                "tableId", tableId,
+                "databaseId", databaseId,
+                "updated", true,
+                "activeSnapshot", snapshot.versionTag()
+        ));
     }
 
     @PutMapping("/metadata/columns/{columnId}")
@@ -85,8 +91,14 @@ public class DatabaseMetaController {
             @RequestBody UpdateColumnRequest body
     ) {
         JwtAuthInterceptor.requireAdmin(request);
-        metadataRepository.updateColumn(columnId, body);
-        return ApiResult.ok(Map.of("columnId", columnId, "updated", true));
+        Long databaseId = metadataRepository.updateColumn(columnId, body);
+        IndexSnapshot snapshot = retrievalService.rebuildSchemaIndex(databaseId);
+        return ApiResult.ok(Map.of(
+                "columnId", columnId,
+                "databaseId", databaseId,
+                "updated", true,
+                "activeSnapshot", snapshot.versionTag()
+        ));
     }
 
     @GetMapping("/databases/{id}/rules")
@@ -112,7 +124,13 @@ public class DatabaseMetaController {
             @PathVariable("ruleId") Long ruleId
     ) {
         JwtAuthInterceptor.requireAdmin(request);
-        metadataRepository.deleteRule(ruleId);
-        return ApiResult.ok(Map.of("ruleId", ruleId, "deleted", true));
+        Long databaseId = metadataRepository.deleteRule(ruleId);
+        IndexSnapshot snapshot = retrievalService.rebuildSchemaIndex(databaseId);
+        return ApiResult.ok(Map.of(
+                "ruleId", ruleId,
+                "databaseId", databaseId,
+                "deleted", true,
+                "activeSnapshot", snapshot.versionTag()
+        ));
     }
 }

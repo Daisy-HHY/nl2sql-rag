@@ -18,8 +18,30 @@ public final class WorkflowModels {
             boolean enableExampleRetrieval,
             boolean enableRepair,
             int maxRepairAttempts,
-            String excludeQuestionId
+            String excludeQuestionId,
+            String schemaRetrievalMode,
+            boolean enableFkCompletion,
+            String exampleSelectionMode,
+            int topKExamples,
+            String evidence
     ) {
+        public WorkflowOptions {
+            schemaRetrievalMode = (schemaRetrievalMode == null || schemaRetrievalMode.isBlank()) ? "HYBRID" : schemaRetrievalMode.trim().toUpperCase(java.util.Locale.ROOT);
+            exampleSelectionMode = (exampleSelectionMode == null || exampleSelectionMode.isBlank()) ? "SIMILAR" : exampleSelectionMode.trim().toUpperCase(java.util.Locale.ROOT);
+            topKExamples = topKExamples <= 0 ? 3 : Math.min(8, topKExamples);
+        }
+
+        public WorkflowOptions(
+                boolean enableSchemaRetrieval,
+                boolean enableExampleRetrieval,
+                boolean enableRepair,
+                int maxRepairAttempts,
+                String excludeQuestionId
+        ) {
+            this(enableSchemaRetrieval, enableExampleRetrieval, enableRepair, maxRepairAttempts, excludeQuestionId,
+                    "HYBRID", true, "SIMILAR", 3, null);
+        }
+
         public static final WorkflowOptions DEFAULT = new WorkflowOptions(true, true, true, 2, null);
 
         public int clampedMaxRepairs() {
@@ -30,10 +52,21 @@ public final class WorkflowModels {
         }
 
         public String configFingerprint() {
-            return "S" + (enableSchemaRetrieval ? 1 : 0)
-                    + "_E" + (enableExampleRetrieval ? 1 : 0)
-                    + "_R" + (enableRepair ? 1 : 0)
-                    + "_M" + clampedMaxRepairs();
+            StringBuilder sb = new StringBuilder();
+            sb.append("S").append(enableSchemaRetrieval ? 1 : 0)
+                    .append("_E").append(enableExampleRetrieval ? 1 : 0)
+                    .append("_R").append(enableRepair ? 1 : 0)
+                    .append("_M").append(clampedMaxRepairs());
+            if (!"HYBRID".equals(schemaRetrievalMode)) {
+                sb.append("_").append(schemaRetrievalMode);
+            }
+            if (!enableFkCompletion) {
+                sb.append("_NOFK");
+            }
+            if (!"SIMILAR".equals(exampleSelectionMode)) {
+                sb.append("_EX").append(exampleSelectionMode);
+            }
+            return sb.toString();
         }
     }
 
@@ -45,20 +78,41 @@ public final class WorkflowModels {
     public record EvalSingleRequest(
             Long databaseId,
             String dbCode,
+            String databaseCode,
             @NotBlank(message = "评测问题不能为空") String question,
+            String evidence,
             Boolean enableSchemaRetrieval,
             Boolean enableExampleRetrieval,
             Boolean enableRepair,
             Integer maxRepairAttempts,
-            String excludeQuestionId
+            String excludeQuestionId,
+            String schemaRetrievalMode,
+            Boolean enableFkCompletion,
+            String exampleSelectionMode,
+            Integer topKExamples
     ) {
+        public String resolvedDbCode() {
+            if (dbCode != null && !dbCode.isBlank()) {
+                return dbCode.trim();
+            }
+            if (databaseCode != null && !databaseCode.isBlank()) {
+                return databaseCode.trim();
+            }
+            return null;
+        }
+
         public WorkflowOptions toOptions() {
             return new WorkflowOptions(
                     enableSchemaRetrieval == null || enableSchemaRetrieval,
                     enableExampleRetrieval == null || enableExampleRetrieval,
                     enableRepair == null || enableRepair,
                     maxRepairAttempts == null ? 2 : maxRepairAttempts,
-                    excludeQuestionId
+                    excludeQuestionId,
+                    schemaRetrievalMode,
+                    enableFkCompletion == null || enableFkCompletion,
+                    exampleSelectionMode,
+                    topKExamples == null ? 3 : topKExamples,
+                    evidence
             );
         }
     }

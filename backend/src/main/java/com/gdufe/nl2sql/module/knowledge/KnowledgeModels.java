@@ -102,6 +102,11 @@ public final class KnowledgeModels {
 
     public record RebuildIndexRequest(
             Long databaseId,
-            Boolean rebuildExamples
-    ) {}
+            Boolean rebuildExamples,
+            String indexType
+    ) {
+        public RebuildIndexRequest(Long databaseId, Boolean rebuildExamples) {
+            this(databaseId, rebuildExamples, null);
+        }
+    }
 }

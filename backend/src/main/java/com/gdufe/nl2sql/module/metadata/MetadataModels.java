@@ -103,4 +103,12 @@ public final class MetadataModels {
             String relatedTables,
             Integer status
     ) {}
+
+    public record RegisterSqliteRequest(
+            @NotBlank(message = "数据库编码不能为空") String dbCode,
+            String dbName,
+            @NotBlank(message = "SQLite 文件路径不能为空") String sqlitePath,
+            String description,
+            Boolean rebuildIndex
+    ) {}
 }
