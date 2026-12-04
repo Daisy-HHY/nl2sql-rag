@@ -136,6 +136,114 @@ export const apiService = {
     return data.data
   },
 
+  async deleteBusinessRule(ruleId: number): Promise<{ ruleId: number; deleted: boolean; activeSnapshot?: string }> {
+    if (USE_MOCK) {
+      return { ruleId, deleted: true }
+    }
+    const { data } = await http.delete<ApiResult<{ ruleId: number; deleted: boolean; activeSnapshot?: string }>>(
+      `/rules/${ruleId}`
+    )
+    return data.data
+  },
+
+  async updateTableMetadata(
+    tableId: number,
+    payload: { displayName: string; businessDesc: string; isVisible?: boolean }
+  ): Promise<{ tableId: number; updated: boolean; activeSnapshot?: string }> {
+    if (USE_MOCK) {
+      return { tableId, updated: true, activeSnapshot: `schema_mock_${Date.now()}` }
+    }
+    const { data } = await http.put<ApiResult<{ tableId: number; updated: boolean; activeSnapshot?: string }>>(
+      `/metadata/tables/${tableId}`,
+      payload
+    )
+    return data.data
+  },
+
+  async updateColumnMetadata(
+    columnId: number,
+    payload: {
+      displayName: string
+      businessDesc: string
+      enumDict?: Record<string, string>
+      isVisible?: boolean
+    }
+  ): Promise<{ columnId: number; updated: boolean; activeSnapshot?: string }> {
+    if (USE_MOCK) {
+      return { columnId, updated: true, activeSnapshot: `schema_mock_${Date.now()}` }
+    }
+    const { data } = await http.put<ApiResult<{ columnId: number; updated: boolean; activeSnapshot?: string }>>(
+      `/metadata/columns/${columnId}`,
+      payload
+    )
+    return data.data
+  },
+
+  async createExample(payload: {
+    datasetSplit: 'DEMO_CURATED' | 'SPIDER_TRAIN' | 'BIRD_TRAIN'
+    sourceDbCode: string
+    question: string
+    sqlText: string
+    schemaHint?: string
+    difficulty?: 'EASY' | 'MEDIUM' | 'HARD' | 'EXTRA'
+    isApproved?: boolean
+  }): Promise<FewShotExample> {
+    if (USE_MOCK) {
+      return {
+        id: Date.now(),
+        datasetSplit: payload.datasetSplit,
+        sourceDbCode: payload.sourceDbCode,
+        question: payload.question,
+        sqlText: payload.sqlText,
+        schemaHint: payload.schemaHint ?? '',
+        difficulty: payload.difficulty ?? 'MEDIUM',
+        isApproved: payload.isApproved ?? true,
+        createdAt: '刚刚'
+      }
+    }
+    const { data } = await http.post<ApiResult<FewShotExample>>('/examples', payload)
+    return data.data
+  },
+
+  async updateExample(
+    exampleId: number,
+    payload: {
+      datasetSplit: 'DEMO_CURATED' | 'SPIDER_TRAIN' | 'BIRD_TRAIN'
+      sourceDbCode: string
+      question: string
+      sqlText: string
+      schemaHint?: string
+      difficulty?: 'EASY' | 'MEDIUM' | 'HARD' | 'EXTRA'
+      isApproved?: boolean
+    }
+  ): Promise<FewShotExample> {
+    if (USE_MOCK) {
+      return {
+        id: exampleId,
+        datasetSplit: payload.datasetSplit,
+        sourceDbCode: payload.sourceDbCode,
+        question: payload.question,
+        sqlText: payload.sqlText,
+        schemaHint: payload.schemaHint ?? '',
+        difficulty: payload.difficulty ?? 'MEDIUM',
+        isApproved: payload.isApproved ?? true,
+        createdAt: '刚刚'
+      }
+    }
+    const { data } = await http.put<ApiResult<FewShotExample>>(`/examples/${exampleId}`, payload)
+    return data.data
+  },
+
+  async deleteExample(exampleId: number): Promise<{ exampleId: number; deleted: boolean; activeSnapshot?: string }> {
+    if (USE_MOCK) {
+      return { exampleId, deleted: true }
+    }
+    const { data } = await http.delete<ApiResult<{ exampleId: number; deleted: boolean; activeSnapshot?: string }>>(
+      `/examples/${exampleId}`
+    )
+    return data.data
+  },
+
   async rebuildIndex(indexType: 'SCHEMA' | 'EXAMPLE', databaseId: number | null): Promise<IndexSnapshot> {
     if (USE_MOCK) {
       return {
