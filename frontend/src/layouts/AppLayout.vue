@@ -169,13 +169,10 @@
           </template>
         </section>
 
-        <!-- Zone 2: Schema Structure Browser -->
-        <section class="schema-zone">
-          <div class="zone-head">
-            <span class="zone-title">
-              <span class="zone-dot green" />
-              Schema 结构浏览器
-            </span>
+        <!-- Zone 2: Schema Structure Browser (Style A: Architectural Stone Minimalist) -->
+        <section class="schema-zone" aria-label="Schema 结构浏览器">
+          <div class="schema-head">
+            <span class="schema-title">Schema 结构浏览器</span>
             <button
               v-if="allTables.length"
               type="button"
@@ -195,6 +192,7 @@
               stroke-width="2"
               stroke-linecap="round"
               stroke-linejoin="round"
+              aria-hidden="true"
             >
               <circle cx="11" cy="11" r="8" />
               <line x1="21" y1="21" x2="16.65" y2="16.65" />
@@ -203,7 +201,8 @@
               v-model="schemaKeyword"
               type="text"
               class="schema-search-input"
-              placeholder="搜索表名或字段…"
+              placeholder="搜索表名或字段..."
+              aria-label="搜索表名或字段"
             />
             <button
               v-if="schemaKeyword"
@@ -226,6 +225,7 @@
               <button
                 type="button"
                 class="tbl-head"
+                :aria-expanded="isTableExpanded(table.tableName)"
                 @click="toggleTable(table.tableName)"
               >
                 <span class="tbl-head-left">
@@ -234,34 +234,36 @@
                     viewBox="0 0 24 24"
                     fill="none"
                     stroke="currentColor"
-                    stroke-width="2.5"
+                    stroke-width="2.2"
                     stroke-linecap="round"
                     stroke-linejoin="round"
+                    aria-hidden="true"
                   >
                     <polyline points="9 18 15 12 9 6" />
                   </svg>
-                  <span class="tbl-names" :title="`${table.tableName} (${table.displayName})`">
+                  <span
+                    class="tbl-names"
+                    :title="`${table.tableName} (${table.displayName} · 约 ${table.rowCountApprox} 行)`"
+                  >
                     <span class="tbl-en mono">{{ table.tableName }}</span>
                     <span class="tbl-cn">{{ table.displayName }}</span>
                   </span>
                 </span>
-                <span class="mono tbl-cnt">{{ table.rowCountApprox }}</span>
               </button>
 
               <div v-show="isTableExpanded(table.tableName)" class="tbl-cols">
                 <div
                   v-for="col in table.columns"
                   :key="col.id"
-                  class="col-row mono"
-                  :title="`${col.displayName}${col.businessDesc ? ' · ' + col.businessDesc : ''}`"
+                  class="col-row"
+                  :title="`${col.columnName} (${shortType(col.dataType)}) · ${col.displayName}${col.businessDesc ? ' · ' + col.businessDesc : ''}${col.foreignKeyRef ? ' · 外键关联 ' + col.foreignKeyRef : ''}`"
                 >
-                  <span class="col-name">{{ col.columnName }}</span>
-                  <span class="col-right">
-                    <span class="col-type">{{ shortType(col.dataType) }}</span>
-                    <span v-if="col.isPrimaryKey" class="key-badge key-pk">PK</span>
+                  <span class="col-name mono">{{ col.columnName }}</span>
+                  <span v-if="col.isPrimaryKey || col.foreignKeyRef" class="col-right">
+                    <span v-if="col.isPrimaryKey" class="key-badge key-pk mono">PK</span>
                     <span
                       v-if="col.foreignKeyRef"
-                      class="key-badge key-fk"
+                      class="key-badge key-fk mono"
                       :title="`外键关联 ${col.foreignKeyRef}`"
                     >
                       FK
@@ -611,8 +613,7 @@ onMounted(async () => {
   min-width: 0;
 }
 
-.zone-card,
-.schema-zone {
+.zone-card {
   background: var(--bg-surface);
   border: 1px solid var(--border);
   border-radius: 10px;
@@ -627,7 +628,28 @@ onMounted(async () => {
 .schema-zone {
   flex: 1;
   min-height: 0;
-  gap: 8px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 2px 4px;
+  border-top: 1px solid var(--border);
+  background: transparent;
+}
+
+.schema-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 0 2px;
+}
+
+.schema-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #111315;
+  letter-spacing: -0.01em;
 }
 
 .zone-head {
@@ -762,39 +784,41 @@ onMounted(async () => {
   white-space: nowrap;
 }
 
-/* Schema Explorer */
+/* Schema Explorer (Style A: Architectural Stone Minimalist) */
 .mini-action-btn {
   border: none;
   background: transparent;
-  color: var(--accent);
-  font-size: 11px;
-  font-weight: 600;
+  color: var(--ink-muted);
+  font-size: 11.5px;
+  font-weight: 500;
   cursor: pointer;
-  padding: 1px 4px;
+  padding: 2px 5px;
   border-radius: 4px;
+  transition: color 160ms cubic-bezier(0.22, 1, 0.36, 1), background-color 160ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .mini-action-btn:hover {
-  background: var(--accent-soft);
+  color: var(--accent);
+  background: rgba(29, 78, 216, 0.06);
 }
 
 .schema-search {
   display: flex;
   align-items: center;
-  gap: 6px;
-  height: 30px;
-  background: var(--bg-canvas);
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  padding: 0 8px;
-  color: var(--ink-muted);
+  gap: 7px;
+  height: 32px;
+  background: #FFFFFF;
+  border: 1px solid #DDE2E8;
+  border-radius: 6px;
+  padding: 0 9px;
+  color: #8A94A3;
   flex-shrink: 0;
-  transition: border-color 0.14s ease;
+  transition: border-color 160ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 160ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .schema-search:focus-within {
   border-color: var(--accent);
-  background: var(--bg-surface);
+  box-shadow: 0 0 0 2px rgba(29, 78, 216, 0.08);
 }
 
 .search-icon {
@@ -809,13 +833,13 @@ onMounted(async () => {
   border: none;
   background: transparent;
   outline: none;
-  font-size: 12px;
-  color: var(--ink-primary);
+  font-size: 12.5px;
+  color: #111315;
   font-family: inherit;
 }
 
 .schema-search-input::placeholder {
-  color: var(--ink-muted);
+  color: #8A94A3;
 }
 
 .search-clear-btn {
@@ -828,13 +852,17 @@ onMounted(async () => {
   padding: 0 2px;
 }
 
+.search-clear-btn:hover {
+  color: #111315;
+}
+
 .schema-tree {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 2px;
   padding-right: 2px;
 }
 
@@ -848,41 +876,35 @@ onMounted(async () => {
 }
 
 .tbl-node {
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  background: var(--bg-surface);
-  overflow: hidden;
   flex-shrink: 0;
-}
-
-.tbl-node.expanded {
-  border-color: var(--border-strong);
 }
 
 .tbl-head {
   width: 100%;
   border: none;
-  background: var(--bg-canvas);
-  padding: 7px 9px;
+  background: transparent;
+  padding: 6px 6px;
+  border-radius: 6px;
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
-  color: var(--ink-primary);
+  font-size: 12.5px;
+  color: #111315;
   cursor: pointer;
   font-family: inherit;
   text-align: left;
+  transition: background-color 150ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .tbl-head:hover {
-  background: var(--bg-subtle);
+  background: rgba(15, 23, 42, 0.045);
 }
 
 .tbl-head-left {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   min-width: 0;
   flex: 1;
 }
@@ -890,75 +912,62 @@ onMounted(async () => {
 .tbl-chevron {
   width: 12px;
   height: 12px;
-  color: var(--ink-muted);
+  color: #64748B;
   flex-shrink: 0;
-  transition: transform 0.14s ease;
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), color 160ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .tbl-node.expanded .tbl-chevron {
   transform: rotate(90deg);
-  color: var(--accent);
+  color: #111315;
 }
 
 .tbl-names {
   display: flex;
   align-items: baseline;
-  gap: 4px;
+  gap: 5px;
   min-width: 0;
   overflow: hidden;
 }
 
 .tbl-en {
-  font-weight: 700;
-  font-size: 12px;
+  font-weight: 600;
+  font-size: 12.5px;
+  color: #111315;
   white-space: nowrap;
 }
 
 .tbl-cn {
   font-weight: 400;
-  color: var(--ink-muted);
-  font-size: 11px;
+  color: #4B5563;
+  font-size: 12px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.tbl-cnt {
-  font-size: 10.5px;
-  font-weight: 600;
-  color: var(--ink-secondary);
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  padding: 0 6px;
-  border-radius: 999px;
-  flex-shrink: 0;
-}
-
 .tbl-cols {
-  border-top: 1px solid var(--border);
-  background: var(--bg-surface);
-  padding: 5px 8px 6px 14px;
+  padding: 2px 0 6px 20px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
 }
 
 .col-row {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 6px;
-  padding: 2px 5px 2px 8px;
-  border-left: 1.5px solid #E2E8F0;
-  border-radius: 0 4px 4px 0;
-  font-size: 11.5px;
-  color: var(--ink-secondary);
+  gap: 8px;
+  padding: 4px 6px;
+  border-radius: 5px;
+  font-size: 12px;
+  color: #1F2937;
+  transition: background-color 140ms cubic-bezier(0.22, 1, 0.36, 1), color 140ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .col-row:hover {
-  background: var(--bg-canvas);
-  border-left-color: var(--accent);
-  color: var(--ink-primary);
+  background: rgba(15, 23, 42, 0.045);
+  color: #111315;
 }
 
 .col-name {
@@ -966,6 +975,7 @@ onMounted(async () => {
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
+  font-size: 12px;
 }
 
 .col-right {
@@ -975,27 +985,19 @@ onMounted(async () => {
   flex-shrink: 0;
 }
 
-.col-type {
-  font-size: 9.5px;
-  color: #94A3B8;
-}
-
 .key-badge {
-  font-size: 9.5px;
-  padding: 0 4px;
-  border-radius: 3px;
-  font-weight: 700;
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-weight: 600;
   line-height: 15px;
+  letter-spacing: 0.02em;
 }
 
-.key-pk {
-  background: #FEF3C7;
-  color: #92400E;
-}
-
+.key-pk,
 .key-fk {
-  background: #DBEAFE;
-  color: #1E40AF;
+  background: #E5E8EC;
+  color: #374151;
 }
 
 .schema-empty {
@@ -1003,6 +1005,16 @@ onMounted(async () => {
   color: var(--ink-muted);
   text-align: center;
   padding: 18px 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mini-action-btn,
+  .schema-search,
+  .tbl-head,
+  .tbl-chevron,
+  .col-row {
+    transition: none;
+  }
 }
 
 .content-slot {
