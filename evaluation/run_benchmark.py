@@ -108,7 +108,7 @@ def normalize_cell(val: Any) -> Any:
     return text
 
 
-def exec_sqlite_timed(db_path: Path, sql: str, repeats: int = 1) -> tuple[bool, list[tuple[Any, ...]], float, str]:
+def exec_sqlite_timed(db_path: Path, sql: str, repeats: int = 1, timeout_sec: float = 10.0) -> tuple[bool, list[tuple[Any, ...]], float, str]:
     uri = f"file:{db_path.resolve().as_posix()}?mode=ro"
     rows: list[tuple[Any, ...]] = []
     durations: list[float] = []
@@ -116,6 +116,8 @@ def exec_sqlite_timed(db_path: Path, sql: str, repeats: int = 1) -> tuple[bool, 
         conn = sqlite3.connect(uri, uri=True, timeout=5.0)
         try:
             for _ in range(max(1, repeats)):
+                deadline = time.perf_counter() + timeout_sec
+                conn.set_progress_handler(lambda: 1 if time.perf_counter() > deadline else 0, 10000)
                 t0 = time.perf_counter()
                 cur = conn.execute(sql)
                 raw_rows = cur.fetchall()
@@ -125,6 +127,7 @@ def exec_sqlite_timed(db_path: Path, sql: str, repeats: int = 1) -> tuple[bool, 
             median_ms = durations[len(durations) // 2]
             return True, rows, max(median_ms, 0.01), ""
         finally:
+            conn.set_progress_handler(None, 0)
             conn.close()
     except Exception as exc:
         return False, [], 0.0, str(exc)

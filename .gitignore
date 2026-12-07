@@ -40,6 +40,8 @@ pnpm-debug.log*
 backend/data/
 evaluation/reports/
 evaluation/benchmarks/
+__pycache__/
+*.pyc
 *.sqlite
 *.sqlite3
 *.db
