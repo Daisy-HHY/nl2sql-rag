@@ -8,6 +8,7 @@ import type {
   IndexSnapshot,
   LoginRequest,
   LoginResponse,
+  QueryAblationFlags,
   QueryExecutionResponse,
   QueryHistorySummary
 } from '@/types/api'
@@ -285,7 +286,11 @@ export const apiService = {
     return data.data
   },
 
-  async runQuery(databaseId: number, question: string): Promise<QueryExecutionResponse> {
+  async runQuery(
+    databaseId: number,
+    question: string,
+    ablation?: QueryAblationFlags
+  ): Promise<QueryExecutionResponse> {
     if (USE_MOCK) {
       await sleep(220)
       const matched = matchMockScenario(question)
@@ -294,7 +299,15 @@ export const apiService = {
     }
     const { data } = await http.post<ApiResult<QueryExecutionResponse>>('/queries', {
       databaseId,
-      question
+      question,
+      ...(ablation
+        ? {
+            enableSchemaRetrieval: ablation.enableSchemaRetrieval,
+            enableExampleRetrieval: ablation.enableExampleRetrieval,
+            enableRepair: ablation.enableRepair,
+            maxRepairAttempts: ablation.enableRepair ? 2 : 0
+          }
+        : {})
     })
     return data.data
   },

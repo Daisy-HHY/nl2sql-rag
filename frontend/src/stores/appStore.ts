@@ -1,6 +1,12 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
-import type { DatabaseInfo, DatabaseSchemaTree, QueryExecutionResponse, UserProfile } from '@/types/api'
+import type {
+  DatabaseInfo,
+  DatabaseSchemaTree,
+  QueryAblationFlags,
+  QueryExecutionResponse,
+  UserProfile
+} from '@/types/api'
 import { apiService } from '@/api/service'
 
 export const useAppStore = defineStore('app', () => {
@@ -24,12 +30,20 @@ export const useAppStore = defineStore('app', () => {
   const currentQuery = ref<QueryExecutionResponse | null>(null)
   const isQueryRunning = ref(false)
 
-  // Research ablation badges (for workspace transparency, synced with backend eval options later)
-  const ablationFlags = ref({
+  // Interactive S / E / R ablation controls passed to POST /api/v1/queries
+  const ablationFlags = ref<QueryAblationFlags>({
     enableSchemaRetrieval: true,
     enableExampleRetrieval: true,
     enableRepair: true
   })
+
+  function setAblationPreset(s: boolean, e: boolean, r: boolean): void {
+    ablationFlags.value = {
+      enableSchemaRetrieval: s,
+      enableExampleRetrieval: e,
+      enableRepair: r
+    }
+  }
 
   const activeDatabase = computed(
     () => databases.value.find(d => d.id === activeDatabaseId.value) ?? databases.value[0] ?? null
@@ -60,7 +74,11 @@ export const useAppStore = defineStore('app', () => {
     if (!question.trim()) return
     isQueryRunning.value = true
     try {
-      currentQuery.value = await apiService.runQuery(activeDatabaseId.value, question)
+      currentQuery.value = await apiService.runQuery(
+        activeDatabaseId.value,
+        question,
+        ablationFlags.value
+      )
     } finally {
       isQueryRunning.value = false
     }
@@ -87,6 +105,7 @@ export const useAppStore = defineStore('app', () => {
     currentQuery,
     isQueryRunning,
     ablationFlags,
+    setAblationPreset,
     initWorkspace,
     selectDatabase,
     executeQuestion,

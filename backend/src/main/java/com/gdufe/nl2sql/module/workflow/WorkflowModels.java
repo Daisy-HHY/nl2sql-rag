@@ -83,8 +83,16 @@ public final class WorkflowModels {
 
     public record QueryRequest(
             @NotNull(message = "请选择目标数据源") Long databaseId,
-            @NotBlank(message = "查询问题不能为空") String question
-    ) {}
+            @NotBlank(message = "查询问题不能为空") String question,
+            Boolean enableSchemaRetrieval,
+            Boolean enableExampleRetrieval,
+            Boolean enableRepair,
+            Integer maxRepairAttempts
+    ) {
+        public QueryRequest(Long databaseId, String question) {
+            this(databaseId, question, null, null, null, null);
+        }
+    }
 
     public record EvalSingleRequest(
             Long databaseId,

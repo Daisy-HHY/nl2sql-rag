@@ -202,6 +202,25 @@ class Nl2SqlEndToEndIntegrationTest {
     }
 
     @Test
+    void queryEndpointHonorsCustomSERFlags() {
+        // S=false, E=false, R=false (A0) -> full 5 tables injected, 0 examples, no repair attempted
+        Map<String, Object> a0Req = new LinkedHashMap<>();
+        a0Req.put("databaseId", campusDbId);
+        a0Req.put("question", "查询近四个学期计算机学院学生选课平均成绩的变化趋势");
+        a0Req.put("enableSchemaRetrieval", false);
+        a0Req.put("enableExampleRetrieval", false);
+        a0Req.put("enableRepair", false);
+
+        ResponseEntity<JsonNode> a0Resp = exchangePost("/api/v1/queries", a0Req, adminToken);
+        assertEquals(HttpStatus.OK, a0Resp.getStatusCode());
+        JsonNode a0Data = a0Resp.getBody().path("data");
+        assertEquals("FAILED", a0Data.path("finalStatus").asText());
+        assertEquals(1, a0Data.path("attemptCount").asInt());
+        assertEquals(5, a0Data.path("retrievedEvidence").path("tables").size());
+        assertEquals(0, a0Data.path("retrievedEvidence").path("examples").size());
+    }
+
+    @Test
     void evalRunSingleHonorsAblationSwitchesSER() {
         // R=0 disables repair -> repaired_line fails on Attempt 1 (UNKNOWN_COLUMN)
         Map<String, Object> reqNoRepair = new LinkedHashMap<>();

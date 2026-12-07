@@ -121,6 +121,12 @@ export interface IndexSnapshot {
 
 export type QueryFinalStatus = 'SUCCESS' | 'NEED_CLARIFICATION' | 'REJECTED' | 'FAILED'
 
+export interface QueryAblationFlags {
+  enableSchemaRetrieval: boolean
+  enableExampleRetrieval: boolean
+  enableRepair: boolean
+}
+
 export interface PipelineStep {
   name: string
   state: 'done' | 'warn' | 'error' | 'idle'

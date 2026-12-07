@@ -38,11 +38,24 @@ public class QueryController {
             @Valid @RequestBody QueryRequest body
     ) {
         UserProfile user = JwtAuthInterceptor.requireUser(request);
+        boolean enableSchema = body.enableSchemaRetrieval() == null || body.enableSchemaRetrieval();
+        boolean enableExample = body.enableExampleRetrieval() == null || body.enableExampleRetrieval();
+        boolean enableRepair = body.enableRepair() == null || body.enableRepair();
+        int maxRepairs = body.maxRepairAttempts() == null
+                ? (enableRepair ? 2 : 0)
+                : body.maxRepairAttempts();
+        WorkflowOptions options = new WorkflowOptions(
+                enableSchema,
+                enableExample,
+                enableRepair,
+                maxRepairs,
+                null
+        );
         QueryExecutionResponse response = workflowEngine.execute(
                 user.id(),
                 body.databaseId(),
                 body.question(),
-                WorkflowOptions.DEFAULT
+                options
         );
         return ApiResult.ok(response);
     }

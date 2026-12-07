@@ -84,7 +84,97 @@
       </nav>
 
       <div class="topbar-right">
-        <span class="ablation-pill mono">S=ON · E=ON · R≤2</span>
+        <el-popover placement="bottom-end" :width="320" trigger="click">
+          <template #reference>
+            <button
+              type="button"
+              class="ablation-pill mono"
+              :class="{ custom: ablationCode !== 'A7' }"
+              title="点击自定义 S / E / R 消融实验开关"
+            >
+              <span>{{ ablationCode }}</span>
+              <span class="pill-sep">·</span>
+              <span>S={{ store.ablationFlags.enableSchemaRetrieval ? 'ON' : 'OFF' }}</span>
+              <span class="pill-sep">·</span>
+              <span>E={{ store.ablationFlags.enableExampleRetrieval ? 'ON' : 'OFF' }}</span>
+              <span class="pill-sep">·</span>
+              <span>{{ store.ablationFlags.enableRepair ? 'R≤2' : 'R=0' }}</span>
+              <span class="pill-caret">▾</span>
+            </button>
+          </template>
+
+          <div class="ablation-pop">
+            <div class="ablation-pop-head">
+              <div>
+                <div class="ablation-pop-title">查询引擎实验开关</div>
+                <div class="ablation-pop-sub">实时作用于后续自然语言查询</div>
+              </div>
+              <span class="ablation-code-badge mono">{{ ablationCode }}</span>
+            </div>
+
+            <div class="ablation-switch-list">
+              <div class="ablation-switch-row">
+                <div>
+                  <div class="ablation-sw-label">S · Schema 混合检索 + FK 补全</div>
+                  <div class="ablation-sw-desc">关闭后直接注入目标库全量 Schema</div>
+                </div>
+                <el-switch v-model="store.ablationFlags.enableSchemaRetrieval" size="small" />
+              </div>
+
+              <div class="ablation-switch-row">
+                <div>
+                  <div class="ablation-sw-label">E · 无泄漏 Few-shot 示例检索</div>
+                  <div class="ablation-sw-desc">关闭后执行零示例（Zero-shot）生成</div>
+                </div>
+                <el-switch v-model="store.ablationFlags.enableExampleRetrieval" size="small" />
+              </div>
+
+              <div class="ablation-switch-row">
+                <div>
+                  <div class="ablation-sw-label">R · JSqlParser 诊断与自动修正</div>
+                  <div class="ablation-sw-desc">开启时最多自动修正 2 次（R≤2）</div>
+                </div>
+                <el-switch v-model="store.ablationFlags.enableRepair" size="small" />
+              </div>
+            </div>
+
+            <div class="ablation-presets">
+              <span class="preset-title">快捷预设：</span>
+              <button
+                type="button"
+                class="preset-chip"
+                :class="{ active: ablationCode === 'A7' }"
+                @click="store.setAblationPreset(true, true, true)"
+              >
+                A7 完整
+              </button>
+              <button
+                type="button"
+                class="preset-chip"
+                :class="{ active: ablationCode === 'A0' }"
+                @click="store.setAblationPreset(false, false, false)"
+              >
+                A0 基线
+              </button>
+              <button
+                type="button"
+                class="preset-chip"
+                :class="{ active: ablationCode === 'A4' }"
+                @click="store.setAblationPreset(true, true, false)"
+              >
+                A4 无修正
+              </button>
+              <button
+                type="button"
+                class="preset-chip"
+                :class="{ active: ablationCode === 'A6' }"
+                @click="store.setAblationPreset(false, true, true)"
+              >
+                A6 全Schema
+              </button>
+            </div>
+          </div>
+        </el-popover>
         <div class="user-box">
           <span class="user-role mono">{{ store.user.role }}</span>
           <span class="user-name">{{ store.user.displayName }}</span>
@@ -310,6 +400,18 @@ const expandedTables = ref<Set<string>>(new Set(['colleges', 'students', 'custom
 const schemaKeyword = ref('')
 
 const allTables = computed(() => store.activeSchema?.tables ?? [])
+
+const ablationCode = computed(() => {
+  const { enableSchemaRetrieval: s, enableExampleRetrieval: e, enableRepair: r } = store.ablationFlags
+  if (!s && !e && !r) return 'A0'
+  if (s && !e && !r) return 'A1'
+  if (!s && e && !r) return 'A2'
+  if (!s && !e && r) return 'A3'
+  if (s && e && !r) return 'A4'
+  if (s && !e && r) return 'A5'
+  if (!s && e && r) return 'A6'
+  return 'A7'
+})
 
 const totalRowsFormatted = computed(() => {
   const tables = allTables.value
@@ -543,13 +645,136 @@ onMounted(async () => {
 }
 
 .ablation-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font-size: 11.5px;
   background: var(--bg-subtle);
   border: 1px solid var(--border);
   color: var(--ink-secondary);
-  padding: 3px 9px;
+  padding: 4px 10px;
   border-radius: 6px;
   white-space: nowrap;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.ablation-pill:hover {
+  border-color: var(--accent-border);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.ablation-pill.custom {
+  background: var(--amber-bg);
+  border-color: var(--amber-border);
+  color: #92400E;
+}
+
+.pill-sep {
+  opacity: 0.45;
+}
+
+.pill-caret {
+  font-size: 10px;
+  opacity: 0.7;
+  margin-left: 1px;
+}
+
+.ablation-pop {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ablation-pop-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.ablation-pop-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.ablation-pop-sub {
+  font-size: 11.5px;
+  color: var(--ink-muted);
+  margin-top: 2px;
+}
+
+.ablation-code-badge {
+  font-size: 11.5px;
+  font-weight: 700;
+  background: #EFF6FF;
+  color: var(--accent);
+  padding: 2px 8px;
+  border-radius: 5px;
+}
+
+.ablation-switch-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ablation-switch-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.ablation-sw-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+
+.ablation-sw-desc {
+  font-size: 11px;
+  color: var(--ink-muted);
+  margin-top: 1px;
+}
+
+.ablation-presets {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+}
+
+.preset-title {
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+
+.preset-chip {
+  border: 1px solid var(--border);
+  background: var(--bg-canvas);
+  color: var(--ink-secondary);
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 11px;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.preset-chip:hover {
+  border-color: var(--accent-border);
+  color: var(--accent);
+}
+
+.preset-chip.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
 }
 
 .user-box {
