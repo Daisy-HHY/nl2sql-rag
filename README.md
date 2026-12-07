@@ -1,4 +1,4 @@
-# NL2SQL-RAG
+# NL2SQL-RAG（持续完善中...）
 
 基于检索增强生成（RAG）的自然语言数据库查询系统，采用 **Spring Boot 3 (Java 21) + Vue 3 (TypeScript) + PostgreSQL 16** 架构，集成 **Apache Lucene BM25 + 向量 RRF 混合检索**、**外键图 BFS 最短路径补全**、**JSqlParser 四层静态安全校验**、**AST 实际依据提取**与**只读目标库物理隔离执行**。
 
