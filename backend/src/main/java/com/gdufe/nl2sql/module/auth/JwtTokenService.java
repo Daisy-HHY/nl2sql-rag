@@ -1,5 +1,6 @@
 package com.gdufe.nl2sql.module.auth;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.gdufe.nl2sql.common.ApiException;
 import com.gdufe.nl2sql.config.Nl2SqlProperties;
@@ -67,16 +68,15 @@ public class JwtTokenService {
                 throw ApiException.unauthorized("令牌签名验证失败");
             }
             byte[] payloadBytes = Base64.getUrlDecoder().decode(parts[1]);
-            @SuppressWarnings("unchecked")
-            Map<String, Object> claims = objectMapper.readValue(payloadBytes, Map.class);
-            long exp = ((Number) claims.get("exp")).longValue();
+            JsonNode claims = objectMapper.readTree(payloadBytes);
+            long exp = claims.path("exp").asLong(0L);
             if (Instant.now().getEpochSecond() > exp) {
                 throw ApiException.unauthorized("登录已过期，请重新登录");
             }
-            long uid = ((Number) claims.get("uid")).longValue();
-            String username = String.valueOf(claims.get("sub"));
-            String displayName = String.valueOf(claims.get("name"));
-            String role = String.valueOf(claims.get("role"));
+            long uid = claims.path("uid").asLong();
+            String username = claims.path("sub").asText();
+            String displayName = claims.path("name").asText();
+            String role = claims.path("role").asText();
             return new UserProfile(uid, username, displayName, role);
         } catch (ApiException ex) {
             throw ex;
