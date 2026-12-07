@@ -242,6 +242,7 @@ def main() -> int:
     parser.add_argument("--resume", action="store_true", help="Resume from existing predictions.jsonl in run dir")
     parser.add_argument("--retry-api-errors", action="store_true", help="When resuming, re-run records that failed with API_ERROR/HTTP_ERROR")
     parser.add_argument("--example-split", default="", help="Dataset split for few-shot examples (defaults to SPIDER_TRAIN or BIRD_TRAIN)")
+    parser.add_argument("--chat-model-override", default="", help="Optional per-run LLM model override passed to /eval/run-single")
     parser.add_argument("--ves-repeats", type=int, default=3, help="Timing repeats for BIRD VES/R-VES")
     parser.add_argument(
         "--official-eval-script",
@@ -366,6 +367,7 @@ def main() -> int:
             "excludeQuestionId": item["question_id"],
             "exampleDatasetSplit": example_split,
             "benchmarkMode": True,
+            "chatModelOverride": args.chat_model_override.strip() or None,
         }
         t0 = time.perf_counter()
         try:

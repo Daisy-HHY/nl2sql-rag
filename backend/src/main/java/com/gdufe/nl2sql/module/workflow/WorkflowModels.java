@@ -25,13 +25,15 @@ public final class WorkflowModels {
             int topKExamples,
             String evidence,
             String exampleDatasetSplit,
-            boolean benchmarkMode
+            boolean benchmarkMode,
+            String chatModelOverride
     ) {
         public WorkflowOptions {
             schemaRetrievalMode = (schemaRetrievalMode == null || schemaRetrievalMode.isBlank()) ? "HYBRID" : schemaRetrievalMode.trim().toUpperCase(java.util.Locale.ROOT);
             exampleSelectionMode = (exampleSelectionMode == null || exampleSelectionMode.isBlank()) ? "SIMILAR" : exampleSelectionMode.trim().toUpperCase(java.util.Locale.ROOT);
             topKExamples = topKExamples <= 0 ? 3 : Math.min(8, topKExamples);
             exampleDatasetSplit = (exampleDatasetSplit == null || exampleDatasetSplit.isBlank()) ? null : exampleDatasetSplit.trim().toUpperCase(java.util.Locale.ROOT);
+            chatModelOverride = (chatModelOverride == null || chatModelOverride.isBlank()) ? null : chatModelOverride.trim();
         }
 
         public WorkflowOptions(
@@ -42,7 +44,7 @@ public final class WorkflowModels {
                 String excludeQuestionId
         ) {
             this(enableSchemaRetrieval, enableExampleRetrieval, enableRepair, maxRepairAttempts, excludeQuestionId,
-                    "HYBRID", true, "SIMILAR", 3, null, null, false);
+                    "HYBRID", true, "SIMILAR", 3, null, null, false, null);
         }
 
         public static final WorkflowOptions DEFAULT = new WorkflowOptions(true, true, true, 2, null);
@@ -72,6 +74,9 @@ public final class WorkflowModels {
             if (exampleDatasetSplit != null) {
                 sb.append("_").append(exampleDatasetSplit);
             }
+            if (chatModelOverride != null) {
+                sb.append("_MDL");
+            }
             return sb.toString();
         }
     }
@@ -97,7 +102,8 @@ public final class WorkflowModels {
             String exampleSelectionMode,
             Integer topKExamples,
             String exampleDatasetSplit,
-            Boolean benchmarkMode
+            Boolean benchmarkMode,
+            String chatModelOverride
     ) {
         public String resolvedDbCode() {
             if (dbCode != null && !dbCode.isBlank()) {
@@ -122,7 +128,8 @@ public final class WorkflowModels {
                     topKExamples == null ? 3 : topKExamples,
                     evidence,
                     exampleDatasetSplit,
-                    benchmarkMode == null || benchmarkMode
+                    benchmarkMode == null || benchmarkMode,
+                    chatModelOverride
             );
         }
     }

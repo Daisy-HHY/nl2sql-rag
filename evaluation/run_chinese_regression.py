@@ -179,6 +179,8 @@ def main() -> int:
     parser.add_argument("--enable-fk", type=int, default=1, choices=[0, 1])
     parser.add_argument("--category", default="")
     parser.add_argument("--limit", type=int, default=0)
+    parser.add_argument("--chat-model-override", default="")
+    parser.add_argument("--report-name", default="")
     args = parser.parse_args()
 
     dataset = json.loads(args.dataset.read_text(encoding="utf-8"))
@@ -224,6 +226,9 @@ def main() -> int:
             "schemaRetrievalMode": args.schema_mode,
             "enableFkCompletion": bool(args.enable_fk),
             "excludeQuestionId": item["question"],
+            "exampleDatasetSplit": "DEMO_CURATED",
+            "benchmarkMode": False,
+            "chatModelOverride": args.chat_model_override.strip() or None,
         }
         t0 = time.perf_counter()
         try:
@@ -370,7 +375,7 @@ def main() -> int:
     args.report_dir.mkdir(parents=True, exist_ok=True)
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
     cfg_tag = f"S{args.enable_s}_E{args.enable_e}_R{args.enable_r}_{args.schema_mode}"
-    json_out = args.report_dir / f"chinese_regression_60_{cfg_tag}_{ts}.json"
+    json_out = args.report_dir / (args.report_name.strip() or f"chinese_regression_60_{cfg_tag}_{ts}.json")
     json_out.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
 
     print("\n=== 60-Question Chinese Regression Summary ===")

@@ -70,8 +70,21 @@ public class LlmGatewayClient {
             String repairFeedback,
             boolean benchmarkMode
     ) {
+        return generate(dbCode, question, schemaPromptContext, examples, attemptNo, repairFeedback, benchmarkMode, null);
+    }
+
+    public LlmGenerationOutput generate(
+            String dbCode,
+            String question,
+            String schemaPromptContext,
+            List<RetrievedExampleEvidence> examples,
+            int attemptNo,
+            String repairFeedback,
+            boolean benchmarkMode,
+            String chatModelOverride
+    ) {
         if (properties.getLlm().hasExternalApiKey()) {
-            return callExternalChatCompletions(dbCode, question, schemaPromptContext, examples, attemptNo, repairFeedback, benchmarkMode);
+            return callExternalChatCompletions(dbCode, question, schemaPromptContext, examples, attemptNo, repairFeedback, benchmarkMode, chatModelOverride);
         }
         return generateLocally(dbCode, question, schemaPromptContext, examples, attemptNo, repairFeedback);
     }
@@ -83,7 +96,8 @@ public class LlmGatewayClient {
             List<RetrievedExampleEvidence> examples,
             int attemptNo,
             String repairFeedback,
-            boolean benchmarkMode
+            boolean benchmarkMode,
+            String chatModelOverride
     ) {
         long startNanos = System.nanoTime();
         String systemPrompt = benchmarkMode
@@ -123,7 +137,9 @@ public class LlmGatewayClient {
                     .append(repairFeedback).append("\n");
         }
 
-        String model = properties.getLlm().getChatModel();
+        String model = (chatModelOverride != null && !chatModelOverride.isBlank())
+                ? chatModelOverride.trim()
+                : properties.getLlm().getChatModel();
         if (model == null || model.isBlank() || LOCAL_MODEL.equals(model)) {
             model = "gpt-4o-mini";
         }

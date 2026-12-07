@@ -1,0 +1,64 @@
+{
+  "name": "spider_dev_stratified_200",
+  "seed": 20261207,
+  "total_questions": 200,
+  "dataset_sha256": "c069a39c514d47c2720246eff3c4babca5589f29f7a3515b112419e6e664e272",
+  "unique_databases": 20,
+  "unique_gold_sqls": 200,
+  "large_db_questions": 48,
+  "large_db_ratio": 0.24,
+  "hardness_distribution": {
+    "medium": 86,
+    "easy": 48,
+    "extra": 32,
+    "hard": 34
+  },
+  "db_distribution": {
+    "battle_death": 4,
+    "car_1": 17,
+    "concert_singer": 9,
+    "course_teach": 6,
+    "cre_Doc_Template_Mgt": 16,
+    "dog_kennels": 16,
+    "employee_hire_evaluation": 8,
+    "flight_2": 16,
+    "museum_visit": 4,
+    "network_1": 10,
+    "orchestra": 7,
+    "pets_1": 8,
+    "poker_player": 8,
+    "real_estate_properties": 1,
+    "singer": 5,
+    "student_transcripts_tracking": 15,
+    "tvshow": 12,
+    "voter_1": 2,
+    "world_1": 24,
+    "wta_1": 12
+  },
+  "qwen25_7b_representativeness_check": {
+    "spider_A0_full": {
+      "n": 200,
+      "official_ex": 0.695,
+      "official_em": 0.395,
+      "builtin_ex": 0.64,
+      "avg_prompt_tokens": 456.0,
+      "avg_completion_tokens": 43.2,
+      "avg_latency_ms": 2255.8,
+      "repaired_count": 0,
+      "mis_clarify": 3,
+      "mis_reject": 0
+    },
+    "spider_A7_full": {
+      "n": 200,
+      "official_ex": 0.705,
+      "official_em": 0.475,
+      "builtin_ex": 0.655,
+      "avg_prompt_tokens": 660.1,
+      "avg_completion_tokens": 48.1,
+      "avg_latency_ms": 2762.6,
+      "repaired_count": 9,
+      "mis_clarify": 3,
+      "mis_reject": 0
+    }
+  }
+}

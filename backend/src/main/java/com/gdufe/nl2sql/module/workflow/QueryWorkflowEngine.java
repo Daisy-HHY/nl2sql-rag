@@ -201,7 +201,8 @@ public class QueryWorkflowEngine {
                     examples,
                     attemptNo,
                     repairFeedback,
-                    options.benchmarkMode()
+                    options.benchmarkMode(),
+                    options.chatModelOverride()
             );
             lastModelName = llmOut.modelName();
             totalPromptTokens += llmOut.promptTokens();

@@ -400,6 +400,7 @@ class Nl2SqlEndToEndIntegrationTest {
         benignEn.put("dbCode", "campus_demo");
         benignEn.put("question", "List colleges with the latest update on grant and drop count");
         benignEn.put("benchmarkMode", true);
+        benignEn.put("chatModelOverride", "deepseek-ai/DeepSeek-V3");
         ResponseEntity<JsonNode> benignResp = exchangePost("/api/v1/eval/run-single", benignEn, adminToken);
         assertEquals(HttpStatus.OK, benignResp.getStatusCode());
         assertEquals("SUCCESS", benignResp.getBody().path("data").path("finalStatus").asText());
